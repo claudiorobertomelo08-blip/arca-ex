@@ -1,0 +1,348 @@
+DME — GX Busca & Descoberta (Tube Gospel) · Revisão documental v1
+Preparada por Claude · 14/11/2026 · Estado: proposta de revisão documental. Nada foi alterado no Notion. Documentação revisada não comprova implementação nem teste técnico.
+Como ler: a Parte 1 é o texto completo revisado, pronto para substituir a página (1A: seções 1 a 10; 1B: seções 11 a 22). Marcas no fim de cada trecho alterado: [CDS] correção documental segura, [CTP] complementação técnica proposta, [PF] pendente de fonte, [PD] pendente de decisão do proprietário. As Partes 2 a 5 trazem as alterações, as fontes, as pendências e as decisões que dependem de você. Preservadas sem alteração: a regra central “resultados internos primeiro” (OBS-12), “buscar não é conceder permissão”, o filtro “Orações” removido (OBS-20), o Catálogo Interno como conceito único (OBS-21) e a decisão de 10/10/2026 (§21).
+Parte 1A — Texto revisado (seções 1 a 10)
+Ficha do documento — Tipo: DME transversal de busca e descoberta · Produto: Gospel X EX · Estado: arquitetura-base aprovada, com refinamentos aprovados em 08/10, 10/10, 16/10 e 31/10/2026 (escala do Hub §14: decisão aprovada; implementação não verificada) · Escopo: Busca & Descoberta do ecossistema, com Tube Gospel como fonte especializada de YouTube. [CDS-01]
+Depende de: Governança, Arquitetura de Motores, GX IA EX (classificação de intenção e descoberta externa organizada), GX Orbital, GX Analytics Engine, Cadastro e Entrada no Ecossistema, GX Vídeos e módulos de perfil/conteúdo aplicáveis. [CDS-01]
+Fonte única de verdade para: porta universal de busca e descoberta, regras de apresentação de resultados internos/externos, classificação de intenção, proteção de escopo, observabilidade da jornada e integração do Tube Gospel como fonte especializada.
+1. Finalidade
+O GX Busca & Descoberta é a porta transversal para o usuário procurar aquilo que deseja encontrar dentro do ecossistema Gospel X.
+A busca não pertence a um tipo específico de perfil. A mesma entrada pode ser usada para procurar uma Igreja, artista, música, vídeo, evento, ministério, tema ou outro objeto que esteja dentro do escopo do ecossistema.
+O Tube Gospel deixa de ser entendido como uma busca isolada e passa a atuar como uma fonte/módulo especializado, principalmente para descoberta e reprodução de conteúdo do YouTube.
+Nenhuma página define o que o Catálogo Interno do Gospel X contém além de perfis de Igreja e de Artista e dos vídeos próprios (GX Vídeos §5), nem se “evento”, “ministério” e “tema” são objetos pesquisáveis públicos. Os filtros previstos são apenas Músicas, Pregações e Igrejas (§21). [PF-04]
+2. Regra central
+Existe uma única porta universal de Busca & Descoberta para procura dentro do ecossistema.
+O usuário não precisa escolher previamente se quer procurar no Gospel X, no YouTube ou em outra fonte.
+A regra é resultados internos primeiro; resultados externos relevantes como complemento quando ampliarem opções úteis:
+1.  procura primeiro no ecossistema Gospel X;
+2.  apresenta primeiro os resultados internos que correspondam à intenção da busca;
+3.  avalia de forma simples se os resultados internos oferecem opções suficientes e variadas para aquela procura;
+4.  se o catálogo interno já oferecer opções suficientes, pode mostrar somente os resultados internos;
+5.  se houver poucos resultados internos ou pouca variedade útil, pode acrescentar alguns resultados externos relevantes, mesmo que já exista resultado interno;
+6.  se não houver resultado interno ou ele não corresponder à intenção, pode consultar uma fonte externa permitida;
+7.  apresenta os resultados externos depois dos internos e identifica claramente sua origem, respeitando as possibilidades técnicas, jurídicas e políticas da fonte.
+Critério simples para o lançamento: a busca interna é suficiente quando oferece opções que correspondem à intenção e dão ao usuário escolha útil para aquele tipo de procura. Um ou dois resultados podem ser suficientes em uma busca muito específica, mas podem ser poucos quando o usuário procura alternativas de uma música, artista ou igreja. Esses números são exemplos, não limites fixos. Não criar pontuação complexa nem exigir uma quantidade mínima rígida. Quando houver dúvida real sobre a intenção, pedir esclarecimento simples em vez de presumir.
+Outras portas de entrada direcionadas continuam existindo. Links internos, links compartilhados, notificações, perfis e outros mecanismos podem levar diretamente a um destino específico sem substituir a busca universal. QR Code para ingresso, vínculo ou ativação de igreja está fora do escopo atual (Hub §7; OBS-02, OBS-26). Um QR como simples atalho de compartilhamento de um destino não está especificado em nenhum DME e não deve ser construído por inferência. [CDS-02] [PF-01]
+3. Quem realiza a busca
+A busca universal pode ser utilizada tanto por visitantes sem conta quanto por usuários autenticados, incluindo busca de igrejas, perfis públicos, conteúdos e descoberta no Tube Gospel. O visitante pode pesquisar e descobrir conteúdos, perfis públicos e entidades institucionalizadas dentro do escopo público do Gospel X.
+Quando o visitante tentar executar uma interação que exija identidade autenticada com um perfil institucionalizado — ou outra ação protegida — o sistema deverá direcioná-lo ao cadastro/autenticação. A busca e a visualização pública não criam vínculo, seguir, função ou permissão.
+Para usuários autenticados, a identidade de busca continua sendo a Conta Gospel X. O fato de navegar dentro de um Perfil Igreja, Perfil Artista ou outro contexto não cria uma nova identidade.
+Perfil é espaço/contexto; conta autenticada é a identidade.
+O contexto pode influenciar relevância, apresentação ou destino, mas não cria nem amplia permissões.
+Exemplo: um visitante pode procurar uma igreja e conhecer seu perfil público; se tentar interagir com ela em uma ação que exija conta, será direcionado ao cadastro. Um usuário autenticado dentro de um Perfil Igreja pode procurar uma música; o mesmo usuário dentro de um Perfil Artista pode procurar uma Igreja.
+4. Descobribilidade e permissões
+O mecanismo de Busca & Descoberta nunca amplia uma permissão.
+Ele somente apresenta aquilo que o usuário já pode descobrir ou visualizar segundo as regras da entidade, conteúdo, privacidade e Governança.
+• Conteúdo público e descobrível pode aparecer.
+• Conteúdo privado, restrito ou não descobrível não aparece.
+• Estar dentro de um perfil não libera automaticamente conteúdo daquele perfil.
+• Buscar não concede acesso, vínculo, função administrativa ou qualquer outra autorização.
+• Resultado externo também não concede autorização sobre a fonte externa.
+• Regras específicas de cada perfil, conteúdo e relação continuam soberanas.
+Regra-mãe: buscar não é conceder permissão.
+5. Contexto e relevância
+O contexto em que o usuário está pode ajudar o motor a compreender intenção e melhorar a relevância da apresentação.
+O contexto não deve restringir artificialmente a busca universal nem ampliar permissões.
+O sistema pode considerar: contexto atual; termo pesquisado; tipo de intenção; relevância; disponibilidade; segurança; escopo do Gospel X; qualidade e origem da fonte.
+A decisão de relevância não deve transformar o contexto em uma nova regra de acesso.
+6. Classificação de intenção e adequação
+A inteligência contextual do Gospel X EX é centralizada no GX IA EX, conforme seu DME canônico. Quando a busca exigir inteligência contextual, qualquer encaminhamento será mediado pela ponte interna autorizada da plataforma, respeitando o contexto e as permissões. Este DME define apenas o comportamento da busca e não cria outro assistente nem outra arquitetura de IA.
+A pesquisa externa feita com apoio da IA (§9) é uma capacidade desta funcionalidade, nos termos do GX IA EX §21: o DME da funcionalidade a define e a Governança autoriza o contexto. Essa autorização ainda não está registrada na Governança. [CDS-03] [PD-01]
+Antes de acionar fontes externas, o motor deve avaliar se a intenção da busca pertence ao propósito permitido do Gospel X.
+Essa camada pode utilizar: regras determinísticas; listas/categorias de segurança; classificadores; inteligência artificial para interpretar intenções ambíguas.
+A IA auxilia na classificação, mas não governa sozinha. Governança, Segurança, Privacidade e Escopo permanecem soberanos.
+6.1 Respostas de classificação
+Dentro do escopo: a busca segue normalmente.
+Fora do contexto: a busca não é encaminhada para a web; o sistema orienta o usuário a reformular a pergunta dentro do propósito do Gospel X.
+Conteúdo proibido ou alto risco: a consulta é bloqueada e não é encaminhada para fontes externas.
+Exemplos de fora do contexto: compra de carro, pesquisa esportiva sem relação com o ecossistema, serviços bancários ou consultas gerais que não pertençam ao propósito da plataforma.
+Exemplos de alto risco: conteúdo sexual explícito, tentativa de obtenção de dados privados ou destinos/downloads potencialmente perigosos.
+O objetivo é impedir que o Tube Gospel se transforme em um navegador ou buscador irrestrito.
+Os exemplos acima são tudo o que existe: não há lista ou categorias do que pertence ao propósito permitido nem do que é alto risco, e nenhum DME diz quem as define. Sem elas, a classificação não pode ser implementada de forma testável. [PF-02]
+6.2 Custo e abuso
+Como visitantes sem conta podem pesquisar (§3), buscas que acionam IA ou fontes externas devem ter rate limiting por sessão e origem (Governança §9.3) e passam pelo controle de custo da ponte (GX IA EX §10; Motores §13.3). Quando o limite for atingido, a busca degrada para resultados internos, sem erro para o usuário. Proposta; o limite concreto é definido na implementação. [CTP-01]
+7. Observador de Uso e Segurança
+O Observador de Uso e Segurança é um mecanismo interno de monitoramento, diagnóstico e alerta, aplicado aos sinais técnicos e padrões de uso relevantes para a segurança e o funcionamento da Busca & Descoberta e do Tube Gospel.
+Uma tentativa isolada fora do contexto não deve ser tratada automaticamente como infração. O Observador pode identificar erros, anomalias e padrões persistentes de uso inadequado, gerando registros e alertas para análise conforme as políticas de Governança.
+A configuração de critérios, limiares, permissões e respostas permitidas pertence à Governança. Este DME não define limiares numéricos nem concede autonomia para punir usuários, bloquear contas, excluir conteúdos ou alterar permissões.
+Qualquer ação automática que afete usuários, conteúdos, acessos ou permissões só poderá ser executada se houver regra, limite, escopo e autorização previamente aprovados pela Governança. Quando uma resposta educativa estiver autorizada, poderá orientar o usuário sem expor seus dados ou comportamento publicamente.
+O monitoramento deve ser proporcional à finalidade de segurança e funcionamento, sem vigilância indiscriminada. Os campos exatos observados, critérios/limiares, retenção e integrações técnicas serão especificados antes da implementação, em alinhamento com a Governança e o GX Analytics Engine.
+No texto lido do DME de Governança e do Hub não encontrei nenhuma seção sobre o Observador, embora a OBS-21 afirme que esses documentos foram alinhados. Enquanto a Governança não o definir, as “regras aprovadas pela Governança” citadas acima não existem. [PF-03]
+8. Resultados internos e externos
+Aplicar a regra canônica da seção 2: resultados internos primeiro; resultados externos relevantes como complemento quando ampliarem opções úteis. Resultados internos que correspondam à intenção aparecem primeiro. Se o catálogo interno oferecer opções suficientes e variadas, pode mostrar somente resultados internos. Se houver poucos resultados ou pouca variedade útil, pode acrescentar alguns resultados externos relevantes mesmo quando já existam resultados internos. Se não houver resultado interno ou ele não corresponder à intenção, pode consultar uma fonte externa permitida.
+Os resultados externos devem aparecer depois dos internos, com origem claramente identificada, sem duplicações desnecessárias e somente quando forem relevantes para a procura. Para o lançamento, não usar quantidade mínima rígida nem pontuação complexa para determinar suficiência; avaliar se as opções internas dão escolha útil conforme a intenção. O ranking da experiência do Gospel X é próprio e não deve simplesmente reproduzir a ordem de uma busca externa.
+Publicidade ou patrocínio externo não recebe prioridade automática apenas por ser pago por terceiros.
+O Gospel X não deve se transformar em vitrine gratuita de publicidade externa.
+9. Descoberta externa organizada pelo Gospel X
+Quando a busca interna não oferecer resultados suficientes ou variedade útil, a inteligência integrada ao Gospel X poderá pesquisar informações disponíveis na web, sem exigir que todas as fontes sejam oficiais. A IA deverá:
+1.  consultar fontes web compatíveis com as regras técnicas, jurídicas e de uso aplicáveis;
+2.  receber candidatos a resultado;
+3.  eliminar duplicidades e resultados inadequados;
+4.  avaliar relevância, atualidade e consistência;
+5.  organizar e contextualizar as informações;
+6.  apresentar uma seleção adequada dentro da experiência do Gospel X, identificando a origem externa e a data da consulta quando disponível.
+A IA organiza e apresenta os resultados; não transforma uma página, menção ou resultado externo em Perfil Igreja cadastrado, entidade verificada ou vínculo institucional.
+O objetivo é uma experiência de descoberta organizada, e não simplesmente uma lista de URLs.
+As cotas e os custos das fontes externas (por exemplo, a interface oficial do YouTube e serviços de localização) não estão documentados e precisam ser levantados antes da implementação. [PF-05]
+9.1 Modo espelho de descoberta
+O conceito de “espelho” significa espelhar a descoberta e a experiência de apresentação, não copiar uma página externa.
+Exemplo: o usuário procura “Igreja Batista de São Leopoldo”, não existe entidade correspondente no Gospel X, e a busca externa encontra resultados de Igrejas Batistas de diferentes localidades. O Gospel X pode apresentar cartões organizados, com nome, localidade, informações disponíveis e origem, permitindo ao usuário selecionar o resultado relevante. Quando tecnicamente e legalmente permitido, a informação pode ser apresentada dentro da experiência do Gospel X e o usuário pode seguir para o destino/conteúdo correspondente.
+O Gospel X não deve: copiar integralmente páginas de terceiros; apresentar conteúdo externo como se fosse propriedade do Gospel X; ocultar a origem quando ela for necessária; remover atribuições ou elementos obrigatórios; contornar limitações técnicas ou políticas da fonte.
+Fonte externa fornece a descoberta → inteligência organiza → Gospel X apresenta → usuário decide.
+10. Identidade das fontes e experiência
+A origem interna ou externa deve ser conhecida pelo sistema e registrada no Analytics. Quando disponível, apresentar a fonte e a data da consulta.
+Fontes externas não precisam ser oficiais, mas a IA deve distinguir informação confirmada de informação não confirmada, indicar incerteza quando não conseguir validar a situação atual da igreja e nunca apresentar um resultado externo como entidade cadastrada ou verificada pelo Gospel X.
+A apresentação ao usuário deve priorizar uma experiência contínua, natural e clara, sem transformar a busca externa em uma tela estranha ou quebrar desnecessariamente a experiência do Gospel X.
+A decisão visual detalhada sobre cores, selos e demais elementos de UI pertence ao DME/etapa de UX correspondente.
+A regra arquitetural é: clareza de origem sem prejudicar a experiência.
+Parte 1B — Texto revisado (seções 11 a 22)
+11. Tube Gospel como fonte especializada
+O Tube Gospel é o módulo especializado para descoberta e reprodução de conteúdo do YouTube dentro do ecossistema.
+Ele utiliza os mecanismos oficiais do YouTube e respeita suas regras vigentes.
+O Tube Gospel:
+• não acessa a conta pessoal do YouTube do usuário;
+• não cria login paralelo;
+• não oferece download indevido;
+• não remove ou contorna publicidade/elementos obrigatórios do player do YouTube;
+• utiliza o player oficial quando a reprodução for feita dentro do Gospel X;
+• não cria um navegador completo dentro da plataforma.
+Quando uma fonte impedir integração, o sistema deve utilizar o nível de integração permitido e, quando necessário, direcionar o usuário para o destino externo apropriado.
+Essa regra vale para o conteúdo do YouTube, que é de terceiro. Nos vídeos próprios do Gospel X (Bunny Stream), anúncios de terceiros no player permanecem desativados no lançamento (GX Vídeos §7). [CDS-05]
+12. Fontes externas e expansão futura
+A arquitetura deve permitir novas fontes externas sem criar uma nova busca independente para cada serviço.
+YouTube é uma fonte especializada inicial.
+Outras fontes, como serviços de música, sites institucionais ou outros provedores, somente entram mediante avaliação técnica, jurídica, de segurança, escopo e Governança.
+O Gospel X não precisa exigir que uma entidade abandone suas plataformas externas. A estratégia futura pode oferecer ao artista, Igreja, ministério ou parceiro uma casa adicional dentro do Gospel X, sustentada por demanda real observada no ecossistema.
+13. Analytics da Busca & Descoberta
+O GX Analytics deve observar não apenas o resultado final da procura, mas também o que o motor precisou apresentar e buscar para satisfazer aquela procura.
+Eventos possíveis, conforme necessidade e Governança:
+• termo/intenção de busca;
+• contexto da busca;
+• quantidade e tipos de resultados;
+• se o catálogo interno ofereceu opções suficientes ou apresentou lacuna de quantidade/variedade;
+• origem interna ou externa;
+• se resultados externos foram acrescentados para ampliar opções;
+• fonte externa consultada;
+• resultado selecionado;
+• interação ou reprodução;
+• sequência de descoberta;
+• busca externa acionada;
+• bloqueio por escopo;
+• reformulação solicitada;
+• indisponibilidade de integração;
+• tentativa repetida fora do contexto;
+• lacunas de conteúdo ou entidade no ecossistema.
+Dados individuais devem permanecer protegidos e sujeitos às regras de privacidade e acesso.
+O termo pesquisado pode revelar dados pessoais ou sensíveis (por exemplo, nome de pessoa ou de igreja). A coleta segue finalidade, minimização, consentimento e retenção (Analytics §4 e §15.4; Governança §9.2), com identificador técnico pseudonimizado do ator e sem registrar mais do que o necessário. Visitantes sem conta também geram eventos, e o consentimento deles precisa de tratamento próprio. [CDS-06]
+14. Analytics estratégico e oportunidades
+O Analytics deve funcionar também como observador estratégico do ecossistema.
+A gestão poderá identificar:
+• entidades muito procuradas que ainda não possuem presença no Gospel X;
+• fontes externas que aparecem repetidamente nas jornadas;
+• tipos de conteúdo que estão faltando;
+• integrações externas potencialmente valiosas;
+• oportunidades de parceria;
+• pontos em que o usuário precisa sair da experiência do Gospel X.
+Exemplo estratégico: se milhares de usuários procuram conteúdos relacionados a determinada plataforma externa, isso pode gerar uma evidência documental de demanda para futura negociação de integração ou parceria.
+Esses dados não devem ser utilizados automaticamente para expor ou abordar indivíduos. A inteligência estratégica deve priorizar dados agregados e governados.
+O acesso funcional ao GX Analytics está bloqueado para todos os perfis até autorização do proprietário (Analytics §17; OBS-25). Se a visão estratégica da gestão acima também está bloqueada, ou se a gestão da plataforma é exceção, não está dito. [PD-02]
+15. Convite futuro a entidades externas
+Quando uma Igreja, artista, ministério, evento ou outra entidade for frequentemente procurada e ainda não possuir presença no Gospel X, a gestão poderá utilizar dados agregados de demanda para uma futura abordagem.
+O convite não deve exigir abandono de outras plataformas.
+A proposta é apresentar o Gospel X como uma casa adicional preparada para um público que já demonstrou interesse naquela entidade.
+Nenhuma entidade externa deve receber um perfil fantasma ou um perfil “para reivindicar” apenas porque foi encontrada em uma busca.
+A entidade somente passa a existir como entidade Gospel X quando houver entrada/autorização correspondente.
+16. Ranking e relevância
+O Gospel X possui autoridade sobre o ranking de apresentação dentro de sua própria experiência, respeitando: relevância; escopo; segurança; descobribilidade; contexto; qualidade da fonte; disponibilidade.
+Não utilizar automaticamente: posição paga em buscador externo; publicidade externa; ranking externo como verdade absoluta; popularidade externa como autorização; resultado externo como substituto automático de resultado interno.
+O ranking pode evoluir posteriormente, desde que qualquer nova regra seja registrada no DME correspondente e não viole Governança.
+O DME GX Ranking Intelligence está marcado como descontinuado no Hub e não vale como fonte de regra. [CDS-07]
+17. Segurança, direitos e integridade
+A Busca & Descoberta deve seguir o princípio: “Facilitar a descoberta sem apropriação indevida.”
+Toda integração externa deve respeitar: termos e políticas da fonte; direitos autorais e de uso; privacidade; segurança; atribuição; limitações de incorporação; regras de reprodução; regras de armazenamento/cache.
+O Gospel X não deve utilizar atalhos que enganem o usuário, contornem proteções ou façam parecer interno aquilo que é externo.
+18. Relação com os perfis e demais portas de entrada
+A Busca & Descoberta é transversal. Ela pode ser acionada:
+• na entrada geral da plataforma;
+• dentro de um Perfil Igreja;
+• dentro de um Perfil Artista;
+• dentro de outros contextos autorizados;
+• a partir de conteúdos;
+• pelo item de busca do GX Orbital, que abre esta mesma porta universal e não uma busca restrita ao contexto; [CDS-08]
+• por mecanismos direcionados como links, notificações e outros (sobre QR, ver §2).
+Essas portas não criam mecanismos paralelos de permissão.
+A busca continua pertencendo à Conta Gospel X (ou ao Visitante, quando não há conta) e às regras transversais deste DME. [CDS-04]
+19. Governança e autoridade
+A Busca & Descoberta não substitui os DMEs de Governança, Perfis, Conteúdo, Cadastro e Entrada no Ecossistema, comunicação/engajamento ou Analytics.
+A cadeia de autoridade permanece: Decisões expressas do proprietário → DME responsável pela regra do domínio → requisitos técnicos → UI/IA. O Hub Gospel X EX é o índice oficial dos DMEs e das suas responsabilidades; não é um “DME Mestre” nem substitui os donos de regra.
+A inteligência artificial pode classificar, organizar, resumir ou selecionar candidatos dentro das regras, mas não pode decidir sozinha sobre: segurança; privacidade; monetização; escopo; autoridade; permissões; conteúdo proibido; governança doutrinária.
+20. Estado de implementação
+Este documento representa a arquitetura-base aprovada para a evolução do antigo Tube Gospel para uma camada transversal de GX Busca & Descoberta, mantendo o Tube Gospel como fonte especializada de YouTube. Na escala do Hub (§14): decisão aprovada; implementação não verificada. [CDS-09]
+A implementação deve respeitar:
+• uma única porta universal de descoberta;
+• a Conta Gospel X (ou o Visitante) como identidade de quem busca; [CDS-04]
+• permissões sem ampliação pela busca;
+• resultados internos primeiro; fontes externas relevantes podem complementar quando faltarem opções ou variedade útil, mesmo havendo resultados internos; resultados externos ficam depois dos internos, identificados e sem duplicações desnecessárias;
+• consulta externa condicionada ao escopo;
+• classificação inteligente com Governança soberana;
+• observação proporcional de padrões de uso;
+• apresentação organizada de resultados externos sem apropriação indevida;
+• Analytics como instrumento operacional e estratégico;
+• possibilidade futura de integrações e parcerias baseadas em demanda real.
+Pendências de implementação que dependam de termos de terceiros, detalhes de APIs, cache, player ou UX devem ser tratadas nos respectivos DME/contratos técnicos, sem alterar estas regras-base sem nova decisão formal.
+21. Decisão aprovada — integração de vídeos próprios e busca por intenção (10/10/2026)
+Esta seção complementa as regras anteriores e deve ser lida em conjunto com o DME — GX Vídeos (Bunny Stream + Supabase).
+• Tudo é a opção padrão da busca universal. O usuário pode selecionar filtros opcionais conforme os tipos de resultado previstos: Músicas, Pregações e Igrejas. Não existe filtro ou categoria independente de “Orações”.
+• Se não houver filtro selecionado, o motor pode classificar a intenção automaticamente; se houver ambiguidade relevante, deve oferecer opções simples ao usuário.
+• Para música, oração gravada, testemunho, pregação e vídeo, pesquisar primeiro o Catálogo Interno do Gospel X. Uma oração gravada é conteúdo pesquisável pelo seu formato, título, descrição, autoria ou instituição publicadora; não constitui categoria/filtro independente. Pedido de oração não pertence à Busca & Descoberta: é enviado pelo usuário diretamente à igreja à qual está vinculado, seguindo o fluxo próprio de recebimento e notificação definido nos DMEs de Vínculo e Perfil Igreja. Se houver poucos resultados internos ou pouca variedade útil, o Tube Gospel poderá acrescentar alguns resultados externos relevantes do YouTube, mesmo que já exista resultado interno. Se os resultados internos oferecerem opções suficientes e variadas, poderá mostrar somente os resultados internos. Os resultados externos devem aparecer depois dos internos, identificados claramente e sem duplicações desnecessárias, conforme as regras e os recursos oficiais disponíveis.
+• Para nome, perfil ou endereço de igreja, pesquisar primeiro os cadastros/perfis internos. Se houver poucas opções internas ou pouca variedade útil, poderá complementar com páginas institucionais ou fontes externas de localização, sempre depois dos resultados internos e com origem identificada. Se as opções internas forem suficientes, poderá mostrar somente elas. Não usar o YouTube como mecanismo padrão para encontrar endereços de igrejas.
+• Para o lançamento, não exigir quantidade mínima rígida nem usar pontuação complexa para definir suficiência. Avaliar de forma simples se as opções internas dão escolha útil para a intenção da busca. Um ou dois resultados podem ser suficientes em uma busca específica, mas podem ser poucos quando o usuário busca alternativas; esses números são exemplos, não limites fixos.
+• Os vídeos próprios do Gospel X serão armazenados/entregues pelo Bunny Stream e reproduzidos pelo player web integrado ao Tube Gospel. O Supabase continua como fonte de verdade de metadados, autoria, permissões, visibilidade e governança. (A reprodução no aplicativo mobile está em aberto: GX Vídeos, PD-03.)
+• A busca deve tratar os vídeos próprios armazenados/entregues pelo Bunny Stream como conteúdo interno do Gospel X; o Supabase mantém os metadados canônicos e as regras de autoria, permissões, visibilidade e governança.
+• A direção de produto está aprovada. Contratação, configuração, integração em código e ativação pública dependem de auditoria técnica, confirmação comercial e autorização do proprietário.
+22. Pendências abertas deste DME
+[PD-01] Governança autorizar o contexto de pesquisa externa · [PD-02] Analytics estratégico × bloqueio · [PF-01] QR como atalho de compartilhamento · [PF-02] listas de propósito permitido e alto risco · [PF-03] Observador sem regra na Governança · [PF-04] composição do Catálogo Interno · [PF-05] cotas e custos das fontes externas. Detalhes nas Partes 4 e 5. [CDS-10]
+Parte 2 — Alterações realizadas
+Mantidos sem alteração de conteúdo: §4, §5, §8 (regra de ordem), §9 (fluxo), §10, §12, §15, §17, §19 e §21 (decisão de 10/10/2026). As regras “internos primeiro”, “buscar não é conceder permissão”, “sem filtro Orações” e “Catálogo Interno como conceito único” foram preservadas.
+ID
+Seção
+Tipo
+Alteração
+Justificativa técnica
+Fontes
+CDS-01
+Ficha
+Correção segura
+Estado reflete os refinamentos de 08/10, 10/10, 16/10 e 31/10; dependências incluem GX IA EX e GX Vídeos
+A ficha só citava 08/10 e omitia os DMEs com que o texto já se relaciona
+Hub §14; OBS-12, 18 a 21
+CDS-02
+§2
+Correção segura
+“QR” deixa de aparecer como porta direta genérica; QR de ingresso/vínculo declarado fora do escopo
+A redação anterior contradizia a decisão de que não há fluxo por QR nesta versão
+Hub §7; OBS-02, OBS-26
+PF-01
+§2
+Pendente de fonte
+QR como atalho de compartilhamento não está especificado
+OBS-26 admite o conceito, mas nenhum DME o define
+OBS-26
+CDS-03
+§6
+Correção segura
+A pesquisa externa da IA é capacidade da Busca nos termos do GX IA EX §21
+Fecha a referência entre os dois DMEs
+IA EX §21; Busca §9
+PD-01
+§6
+Pendente de decisão
+A Governança ainda não autoriza o contexto de Busca para pesquisa externa
+IA EX §21 exige o DME da funcionalidade e a autorização da Governança; só a primeira metade existe
+IA EX §21; Governança §10
+PF-02
+§6.1
+Pendente de fonte
+Não existem listas de propósito permitido e de alto risco, só exemplos
+Sem lista, a classificação não é testável
+Busca §6.1
+CTP-01
+§6.2
+Complementação proposta
+Rate limiting e degradação para resultados internos em buscas de visitantes que acionam IA ou fonte externa
+Visitantes sem conta podem gerar custo e abuso
+Governança §9.3; IA EX §10; Motores §13.3
+PF-03
+§7
+Pendente de fonte
+Não encontrei o Observador na Governança nem no Hub
+A OBS-21 afirma alinhamento, mas o texto lido não o contém
+OBS-21; Governança; Hub
+PF-04
+§1
+Pendente de fonte
+Composição do Catálogo Interno e objetos “evento, ministério, tema”
+Só perfis e vídeos próprios têm fonte; os filtros são três
+Busca §1, §21; GX Vídeos §5
+PF-05
+§9
+Pendente de fonte
+Cotas e custos das fontes externas
+Nada documentado
+Busca §9, §17
+CDS-04
+§18, §20
+Correção segura
+A identidade de quem busca é a Conta Gospel X ou o Visitante
+“Usuário Final” excluía o visitante, que a OBS-18 autoriza a pesquisar
+OBS-18; Busca §3; Hub §14
+CDS-05
+§11
+Correção segura
+Esclarece que não contornar publicidade vale para o YouTube; vídeos próprios têm anúncios de terceiros desativados
+Duas regras sobre “publicidade no player” podiam ser lidas como conflitantes
+Busca §11; GX Vídeos §7
+CDS-06
+§13
+Correção segura
+Termo de busca como dado potencialmente pessoal; retenção e consentimento, inclusive de visitantes
+Eventos de busca são dados pessoais em potencial
+Analytics §4, §15.4; Governança §9.2
+PD-02
+§14
+Pendente de decisão
+Analytics estratégico da gestão × bloqueio total do Analytics
+§17 do Analytics diz “sem exceção”, mas §14 da Busca depende dele
+Analytics §2, §17; OBS-25
+CDS-07
+§16
+Correção segura
+Nota de que o GX Ranking Intelligence está descontinuado
+Evita implementar regra de documento vazio
+Hub (índice)
+CDS-08
+§18
+Correção segura
+O item de busca do Orbital abre a Busca universal
+Orbital §3 falava em busca “dentro do contexto da pessoa”
+Orbital §3; Busca §5; Governança (navegação global)
+CDS-09
+§20
+Correção segura
+Estado na escala do Hub
+Padronização
+Hub §14
+CDS-10
+§22
+Correção segura
+Nova seção de pendências
+Padrão das demais revisões
+Hub §14
+Parte 3 — Fontes e referências
+Lidas integralmente no Notion em 14/11/2026 (última edição entre parênteses). Nenhuma fonte externa ao Notion. Todas aparecem como “não verificadas”.
+• DME — GX Busca & Descoberta (31/10/2026): página-base.
+• DME — GX IA EX (20/10/2026): §10, §21.
+• DME — Governança (31/10/2026): §9.2, §9.3, §10, §11 e a seção de navegação global.
+• DME — GX Analytics Engine (31/10/2026): §2, §4, §15.4, §17.
+• DME — GX Vídeos (31/10/2026): §5, §7.
+• DME — Arquitetura de Motores (20/10/2026): §13.3.
+• DME — GX Orbital (31/10/2026): §3.
+• Hub Gospel X EX (14/11/2026): §7, §14.
+• Observações de ambiguidades (31/10/2026): OBS-02, 12, 18, 19, 20, 21, 25, 26.
+Não relidos nesta etapa: DME Cadastro e Entrada no Ecossistema, Perfil Igreja, Vínculo e Perfil Artista. Os pontos da Busca que dependem deles (identidade do visitante, solicitação de vínculo, descoberta de igrejas) foram conferidos apenas pelo Hub e pelas Observações.
+Parte 4 — Pendências restantes
+1.  A Governança precisa registrar o contexto de Busca como autorizado para pesquisa externa por IA (PD-01) e definir o Observador (PF-03). Será tratado na revisão da Governança.
+2.  GX Orbital §3 precisa ficar alinhado à CDS-08; já está na revisão do Orbital.
+3.  GX Vídeos §5 foi reduzido a remissão a este DME; as duas revisões devem ser aplicadas juntas.
+4.  As listas de propósito permitido e de alto risco (PF-02) são pré-requisito do classificador.
+5.  Cotas e custos de YouTube e de serviços de localização (PF-05) entram na auditoria técnica antes de qualquer integração.
+6.  Vídeos Curtos §20 e este DME falam em “player web”; alinhar depois da decisão sobre o aplicativo (GX Vídeos, PD-03).
+7.  Nada foi implementado nem testado.
+Parte 5 — Decisões que dependem do proprietário
+PD-01 — Autorizar a pesquisa externa assistida por IA na Busca. Registrar na Governança que a Busca & Descoberta é contexto autorizado, com limite do que pode sair. Recomendação: autorizar enviando apenas o termo de busca e a classe de intenção, sem dados da conta, do vínculo ou do perfil.
+PD-02 — Analytics estratégico da gestão. A) Permanece bloqueado junto com todo o Analytics até liberação geral. B) Liberar somente para a gestão da plataforma, com dados agregados, mantendo bloqueados os demais perfis. Recomendação: B, porque as seções 14 e 15 da Busca não têm outro consumidor, mas isso é exceção ao “sem exceção” do Analytics §17 e exige decisão formal sua.
+PF-01 — QR como atalho de compartilhamento. Definir se existe. Recomendação: não construir no lançamento; links compartilhados cobrem a necessidade.
+PF-02 — Listas de propósito permitido e de alto risco. Informar ou aprovar as categorias. Recomendação: eu preparo uma lista inicial na revisão da Governança, para você aprovar ou corrigir.
+PF-03 — Observador. Pedir à Governança campos observados, limiares, retenção e ações permitidas. Recomendação: tratar na revisão da Governança.
+PF-04 — Catálogo Interno. Definir o que o compõe. Opções: (i) perfis de Igreja e de Artista e vídeos próprios; (ii) (i) mais itens do YouTube escolhidos pela gestão; (iii) incluir eventos e ministérios como objetos pesquisáveis. Recomendação: (i) no lançamento. Governança §11 fala em remover vídeo “da lista/cache” do Tube Gospel; confirme se há cache de resultados do YouTube dentro do catálogo.
+PF-05 — Cotas e custos das fontes externas. Levantar na auditoria técnica antes de integrar. Recomendação: incluir no plano de auditoria e prever Circuit Breaker de custo.

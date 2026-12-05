@@ -1,0 +1,272 @@
+DME — GX Vídeos (Bunny Stream + Supabase) · Revisão documental v1
+Preparada por Claude · 14/11/2026 · Estado: proposta de revisão documental. Nada foi alterado no Notion. Documentação revisada não comprova integração, contratação nem teste técnico.
+Como ler: a Parte 1 é o texto completo revisado, pronto para substituir a página. Marcas no fim de cada trecho alterado: [CDS] correção documental segura, [CTP] complementação técnica proposta, [PF] pendente de fonte, [PD] pendente de decisão do proprietário. As Partes 2 a 5 trazem as alterações, as fontes, as pendências restantes e as decisões que dependem de você. A decisão aprovada e imutável de 13/10/2026 (Supabase + Bunny Stream) foi preservada sem alteração. Não reli o DME de Monetização nesta etapa; as seções 12 e 13 permanecem como estavam.
+Parte 1 — Texto revisado
+Ficha do documento — Tipo: DME de mídia e reprodução · Produto: Gospel X EX · Estado: decisão do proprietário aprovada e imutável em 13/10/2026, salvo revisão formal expressa do próprio proprietário (escala do Hub §14: decisão aprovada; integração não executada) · Backend oficial: Supabase. Vídeos próprios: Bunny Stream para armazenamento/entrega e streaming; Supabase permanece como fonte de verdade dos dados, identidade e permissões.
+Depende de: Governança (§3, §9.2, §11), GX Busca & Descoberta (Tube Gospel), DME — Vídeos Curtos, Perfis Igreja e Artista, GX Analytics Engine, Arquitetura de Motores (§12.1) e recursos disponíveis no Supabase. [CDS-01]
+Fonte única de verdade para: hospedagem, processamento, entrega, streaming e reprodução técnica dos vídeos próprios do Gospel X, incluindo vídeos curtos e vídeos de maior duração. O DME — Vídeos Curtos é a fonte das regras funcionais do feed, publicação e interação; a Governança é a fonte das políticas gerais de moderação e permissões; a Busca é a fonte das regras de busca; o DME de Monetização (§15) é a fonte das regras comerciais. As regras funcionais dos vídeos de maior duração ainda não têm dono definido (ver PD-06). [CDS-01]
+1. Decisão consolidada
+Decisão aprovada e imutável do proprietário em 13/10/2026: o Gospel X EX utilizará Supabase + Bunny Stream com responsabilidades separadas. O Supabase permanece como backend oficial para PostgreSQL, Auth, RLS, metadados, permissões, auditoria e Edge Functions conforme necessidade. O Bunny Stream será responsável pelo armazenamento/gestão de mídia e pela entrega/streaming dos vídeos próprios do Gospel X, incluindo vídeos curtos do feed e vídeos de maior duração integrados ao Tube Gospel.
+O Bunny Stream não substitui a identidade, as permissões, a governança ou os metadados canônicos no Supabase. A integração deve usar os mecanismos seguros disponíveis, manter segredos fora do cliente e validar autorização antes de upload, reprodução ou exclusão. A decisão não autoriza trocar o backend principal nem adicionar outros fornecedores de vídeo. Esta decisão é imutável para o projeto, salvo revisão formal e explícita do proprietário registrada nos DMEs. Esta aprovação documental não significa que integração, migração ou configuração já tenham sido executadas. [CDS-02]
+2. Escopo de vídeos
+A solução deve suportar tanto:
+• Vídeos curtos: vídeos com duração de até 3 minutos, inclusive, com conteúdo vertical e experiência de feed, conforme o DME — Vídeos Curtos.
+• Vídeos de maior duração: vídeos com duração superior a 3 minutos, como oração gravada por um pastor, testemunho, pregação ou clipe musical.
+Não tratar “vídeo” como sinônimo de “vídeo curto”. Os dois formatos devem permanecer dentro do Gospel X quando publicados no ecossistema. Não direcionar automaticamente vídeos de maior duração para o YouTube. A classificação por duração não concede elegibilidade automática para anúncios ou monetização (Vídeos Curtos §20; OBS-22). [CDS-03]
+Duração máxima, tamanho máximo, resoluções e quotas de upload só poderão ser definidos após auditoria técnica e análise de custos; não inventar limites antes dessa avaliação.
+A classificação curto/longo é feita pela duração oficial depois do processamento, não pelo que o cliente declara. A fronteira é 3:00 inclusive; como a duração real pode ter fração de segundo (por exemplo, 3:00,4), falta definir a regra de arredondamento. [CTP-01] [PD-01]
+3. Responsabilidade por camada
+• Gospel X: identidade, perfis, autoria, permissões, visibilidade, descoberta, feed, comentários, denúncias, moderação, metadados, experiência do usuário e decisões de governança.
+• Bunny Stream: armazenamento/gestão de mídia e entrega/streaming dos vídeos próprios, incluindo vídeos curtos e de maior duração.
+• Supabase (PostgreSQL, Auth, RLS e Edge Functions, quando aplicáveis): fonte de verdade para identidade, metadados, autoria, permissões, validação server-side, controle de acesso, proteção de segredos e auditoria.
+• Aplicação Gospel X: player (web e aplicativo), interface de upload, feed, descoberta e experiência de reprodução. [CDS-04]
+O armazenamento de mídia não substitui os perfis, as regras de acesso ou a governança do Gospel X. Não presumir transcodificação automática nem recursos avançados de streaming sem confirmação técnica.
+4. Integração obrigatória com Tube Gospel
+O player web do Gospel X deverá ser integrado ao Tube Gospel existente, com adaptação ao sistema atual, sem criar uma experiência concorrente ou substituir a busca atual por uma ferramenta isolada.
+“Tube Gospel existente” refere-se ao componente do Gospel X principal. O Gospel X EX não possui código e nada criado nele é incorporado automaticamente ao principal (Hub §1 e §8). Reutilizar esse player depende da auditoria somente de leitura do §9 e de decisão própria sobre o acesso ao código do principal. [CDS-04] [PD-02]
+A interface não deve expor o nome do fornecedor como parte da experiência comum. O player deve se adaptar ao formato e contexto do vídeo: vertical no feed de vídeos curtos; controles adequados para vídeos de maior duração; layout responsivo em celular e desktop.
+No aplicativo mobile (React Native/Expo), WebViews e PWAs apresentadas como aplicativo não são alternativas aprovadas por padrão (Hub §11), mas Vídeos Curtos §20 diz que a reprodução usa o player web integrado. Como o vídeo será reproduzido no aplicativo (player nativo ou player web incorporado) ainda não está decidido. [PD-03]
+Requisitos de reprodução:
+• apenas o vídeo ativo deve reproduzir áudio no feed;
+• pausar o vídeo anterior ao mudar de item;
+• pausar ou interromper reprodução quando o vídeo sai da área ativa, conforme o contexto;
+• controlar pré-carregamento para reduzir consumo de dados e custos;
+• apresentar estados de carregamento, processamento, falha e tentativa novamente;
+• respeitar proporção, legendas/recursos de acessibilidade disponíveis e controles compatíveis;
+• reutilizar o player web já existente quando tecnicamente viável; caso seja necessário ajustá-lo, preservar a experiência e os fluxos existentes.
+5. Busca e prioridade de fontes
+As regras de busca pertencem ao DME — GX Busca & Descoberta, fonte única (§2, §8 e §21). Este DME registra apenas o que é próprio da mídia: [CDS-05]
+• os vídeos próprios publicados (armazenados no Bunny Stream, com metadados no Supabase) fazem parte do Catálogo Interno do Gospel X e são tratados como conteúdo interno na busca;
+• a ordem é: Catálogo Interno primeiro; complemento externo (YouTube, pelo Tube Gospel) somente nas condições definidas na Busca, depois dos internos, com origem identificada e sem duplicações desnecessárias;
+• “Tudo” é o padrão; os filtros opcionais são Músicas, Pregações e Igrejas; não existe filtro ou categoria independente de “Orações”, e pedido de oração não é busca (OBS-20);
+• não encaminhar endereço de igreja para uma busca de vídeo no YouTube.
+6. Fluxo seguro de publicação
+1.  Usuário autenticado escolhe publicar, seleciona um vídeo e o perfil em nome do qual publica.
+2.  Backend valida sessão, permissão para publicar em nome do perfil, tipo de conteúdo, política de visibilidade e limites oficialmente configurados.
+3.  O backend valida a autorização e inicia o fluxo de upload para o Bunny Stream por meio de mecanismos seguros suportados pela integração. Proposta: upload direto do cliente ao fornecedor com credencial de curta duração, emitida só depois da validação e restrita àquele vídeo; a chave da biblioteca nunca sai do servidor. A confirmar na documentação e no plano do fornecedor. [CTP-02] [PF-01]
+4.  A mídia é enviada ao Bunny Stream para armazenamento e entrega/streaming; credenciais e chaves privilegiadas permanecem exclusivamente em ambiente server-side seguro.
+5.  O Supabase registra identificadores/caminhos, autoria, perfil exibido, permissão vigente, estado, visibilidade, data/hora e dados de auditoria. O fluxo deve tratar falhas, tentativas e exclusões de forma consistente. [CDS-06]
+6.  Estados: rascunho → enviando → processando → publicado (Vídeos Curtos §13.1), mais um estado de erro. A mudança de estado vinda do fornecedor deve ser tratada de forma idempotente (evento repetido não duplica efeito), com consulta de reconciliação para eventos perdidos. Proposta; o mecanismo exato depende de confirmação técnica. [CDS-06] [CTP-02]
+7.  O conteúdo só entra na descoberta pública quando estiver processado e confirmado para publicação, após as validações automáticas aplicáveis. No lançamento não há aprovação humana prévia de vídeos; a revisão prévia de contas novas fica para depois, como chave de configuração (Governança §11). “Aprovado” significa concluído e validado, não revisado por pessoa. [CDS-06]
+8.  Falhas de upload/processamento devem gerar estado compreensível e permitir nova tentativa segura.
+9.  O registro do upload preserva o vídeo original, respeitando as regras de retenção da Governança (§11 e §9.2). Prazo e custo dessa preservação não estão definidos. [CDS-07] [PD-04]
+7. Privacidade, segurança e publicidade
+• Chaves administrativas e segredos do Supabase devem permanecer exclusivamente em ambiente server-side seguro; nunca devem ser expostos no frontend.
+• URLs ou identificadores do player não substituem a autorização do Gospel X.
+• Todo vídeo efetivamente publicado no Gospel X EX é público, independentemente de ser publicado por Usuário Final, Perfil de Cantor ou Perfil Igreja. Pode alcançar pessoas com ou sem vínculo ativo com uma igreja. Não existe publicação privada ou restrita de vídeos próprios; quem precisar de audiência privada ou limitada deve manter o vídeo em serviço externo apropriado, como o YouTube, e não publicá-lo no Gospel X EX. Rascunhos, uploads em andamento e vídeos em processamento permanecem fora da experiência pública até concluir o fluxo de publicação e as validações aplicáveis. As permissões de autoria e gestão definem quem pode enviar, administrar ou retirar o vídeo, mas não criam audiência privada.
+• Exclusão, retirada de circulação, bloqueio, denúncia e retenção seguem Governança e os DMEs de conteúdo.
+• Retirada, bloqueio e remoção precisam impedir de fato a reprodução, não apenas tirar o vídeo da descoberta. Se o endereço de reprodução do fornecedor for público e permanente, o vídeo retirado continua acessível por link direto. Proposta: só emitir endereço de reprodução para vídeo publicado (e ao dono, para pré-visualização) e, se o plano permitir, usar endereços assinados de curta duração; caso contrário, desativar ou apagar o vídeo no fornecedor. A confirmar no plano contratado. [CTP-03] [PF-01]
+• Anúncios de terceiros no player devem permanecer desativados no lançamento. Não integrar nem ativar VAST ou outra monetização publicitária sem autorização expressa do proprietário.
+• A documentação pública consultada não substitui confirmação contratual do fornecedor sobre a ausência de anúncios automáticos; confirmar os termos antes de contratar/ativar.
+• Cumprir direitos autorais, privacidade, LGPD e termos do fornecedor.
+8. Controle de custos e observabilidade
+Monitorar, quando disponível:
+• armazenamento usado e sua evolução;
+• quantidade e tamanho de uploads;
+• minutos de vídeo armazenados e entregues, ou métricas equivalentes;
+• tráfego/entrega e custo estimado;
+• sucesso e falha de processamento;
+• reproduções, abandono e erros do player;
+• consumo por módulo e, quando confiável e proporcional, por perfil.
+Usar carregamento tardio, pré-carregamento limitado e configurações de codificação adequadas. Não prometer custo fixo ou ilimitado. Alertas devem avisar a gestão antes de se aproximar do orçamento aprovado.
+O alvo inicial de planejamento para a infraestrutura de backend e mídia continua sendo econômico, com referência de aproximadamente R$150/mês para Supabase e Bunny Stream em conjunto, sem garantia de preço ou limite automático. Acompanhar separadamente armazenamento, tráfego/entrega, operações e custos reais de cada fornecedor; configurar alertas preventivos e medidas de proteção previamente autorizadas antes de se aproximar do orçamento aprovado.
+Sem cota de publicação no lançamento (OBS-05), o upload fica exposto a abuso e a custo fora do orçamento. Os endpoints de upload e de emissão de credencial seguem o rate limiting da Governança (§9.3), e o processamento de mídia segue retry, DLQ e Circuit Breaker (Motores §12.1). [CTP-04] A OBS-05 e este DME falam em “medidas de proteção previamente autorizadas”, mas nenhuma lista dessas medidas existe. [PD-05]
+9. Protocolo obrigatório para o responsável técnico
+Antes de alterar código:
+1.  realizar auditoria somente de leitura da arquitetura atual de vídeos, Tube Gospel, player, feed, backend, armazenamento e busca (do Gospel X principal; ver §4);
+2.  listar componentes reutilizáveis, integrações existentes, lacunas, riscos e custos;
+3.  propor plano de integração e pontos de adaptação;
+4.  aguardar aprovação do plano antes de mudanças estruturais;
+5.  implementar primeiro em ambiente de teste, validar os fluxos e executar regressões;
+6.  só ativar em produção após autorização explícita do proprietário.
+Não reescrever módulos existentes, não trocar banco ou arquitetura sem justificativa, não alterar funcionalidades não relacionadas e não fazer deploy/migração sem autorização.
+10. Critérios de aceite
+• Vídeos curtos e de maior duração podem ser enviados e reproduzidos no Gospel X.
+• O player está integrado ao Tube Gospel existente e é responsivo.
+• Conteúdo em processamento não aparece como publicado.
+• Permissões e visibilidade são validadas no backend.
+• Segredos não aparecem no frontend.
+• Não há anúncios de terceiros ativados no player.
+• A busca distingue vídeos de buscas por igrejas/endereço.
+• Custos, erros e processamento possuem observabilidade adequada.
+• Testes confirmam ausência de regressões nos fluxos atuais.
+• Documentação técnica registra configuração, recuperação de falhas e procedimento de desligamento.
+Critérios acrescentados, derivados de regras já canônicas: [CTP-05]
+• a classe curto/longo é definida pela duração oficial após o processamento, e vídeo de exatamente 3:00 é curto;
+• evento repetido do fornecedor não duplica estado nem publicação;
+• vídeo retirado, bloqueado ou removido deixa de ser reproduzido, inclusive por link direto;
+• rascunho e vídeo em processamento não são reproduzíveis por quem não é o dono;
+• upload e emissão de credencial respondem 429 quando excedem o limite;
+• o vídeo original é preservado conforme a política de retenção definida;
+• a reprodução funciona no aplicativo mobile pelo mecanismo decidido em PD-03.
+11. Estado final
+Decisão aprovada e imutável: Supabase é o backend oficial e a fonte de verdade dos dados e permissões; Bunny Stream armazena/entrega os vídeos próprios; o player integra-se ao Tube Gospel e aos pontos internos do Gospel X; o escopo cobre vídeos curtos e de maior duração. YouTube permanece como fonte externa de vídeos quando necessário, sem substituir a mídia própria. Publicidade externa no player continua desativada sem autorização expressa.
+Ainda não executado: contratação, configuração da conta, integração no código, migração de mídia, alteração de produção e ativação pública.
+12. Requisitos técnicos para futura monetização — referência ao DME de Monetização
+Escopo técnico apenas; toda monetização permanece desativada no lançamento. As regras comerciais canônicas — elegibilidade de perfis e vídeos, planos/contratos sem anúncios, campanhas e condições de aprovação — pertencem exclusivamente ao DME — Monetização, Economia e Estratégia Empreendedora, seção 15.
+• Preparar metadados e controles por vídeo para receber a decisão de elegibilidade definida pela regra comercial canônica.
+• Validar no backend o estado de elegibilidade, o tipo de perfil, o plano e os compromissos contratuais antes de permitir qualquer integração publicitária.
+• Implementar uma proteção padrão de falha segura: se a elegibilidade não puder ser verificada, não exibir anúncio.
+• Prever feature flag desligada por padrão, controles de ativação/desativação, registro de eventos, métricas técnicas, monitoramento de custos e procedimento de desligamento rápido.
+• Garantir compatibilidade com o player integrado ao Bunny Stream e com os controles server-side do Supabase. Não expor segredos no frontend nem adicionar fornecedor de mídia sem decisão formal.
+• Não integrar nem ativar VAST ou outra tecnologia publicitária, nem iniciar veiculação, sem autorização expressa do proprietário e validação técnica/comercial.
+• Estes requisitos descrevem preparação técnica; não autorizam cobrança, venda de campanhas ou anúncios e não comprovam implementação ou testes.
+13. Fonte canônica da regra comercial — DME de Monetização
+As regras comerciais e a decisão aprovada para planejamento de monetização futura de vídeos de maior duração estão centralizadas no DME — Monetização, Economia e Estratégia Empreendedora, seção 15. Esta página não duplica nem redefine essas regras. Para requisitos de integração, validação no backend, controles técnicos e testes, consultar a seção 12 deste DME.
+Estado: planejamento documental aprovado; publicidade continua desativada no lançamento. Esta referência não comprova implementação ou testes técnicos.
+14. Pendências abertas deste DME
+[PD-01] arredondamento na fronteira de 3:00 · [PD-02] acesso ao código do principal e reuso do Tube Gospel · [PD-03] reprodução no aplicativo mobile · [PD-04] preservação do vídeo original · [PD-05] medidas de proteção previamente autorizadas · [PD-06] dono das regras funcionais dos vídeos de maior duração · [PF-01] recursos do plano do fornecedor. Detalhes nas Partes 4 e 5. [CDS-08]
+Parte 2 — Alterações realizadas
+O texto-base das seções 1, 3, 7 (regras de publicidade e visibilidade), 8 (orçamento), 9, 11, 12 e 13 foi mantido. A decisão imutável de 13/10/2026 não foi tocada.
+ID
+Seção
+Tipo
+Alteração
+Justificativa técnica
+Fontes
+CDS-01
+Ficha
+Correção segura
+Dependências ampliadas; donos das regras vizinhas (Busca, Governança, Monetização) explícitos
+Regra “uma regra, um dono”
+Hub §14
+CDS-02
+§1
+Correção segura
+Removida sentença duplicada (“Esta decisão documental não significa…”)
+Repetia a frase anterior
+GX Vídeos §1
+CDS-03
+§2
+Correção segura
+Registrada a decisão de duração e que a classe não dá elegibilidade a anúncios
+Decisão de 31/10 já registrada em outros DMEs
+Vídeos Curtos §20; OBS-22
+CTP-01
+§2
+Complementação proposta
+A classe curto/longo vem da duração oficial após o processamento
+O cliente pode declarar duração errada; a fronteira é inclusiva
+Vídeos Curtos §20
+PD-01
+§2
+Pendente de decisão
+Arredondamento na fronteira de 3:00
+Duração real tem fração de segundo
+Vídeos Curtos §20
+CDS-04
+§3, §4
+Correção segura
+“Tube Gospel existente” esclarecido como componente do principal; player também no aplicativo
+O EX não tem código e nada é incorporado automaticamente
+Hub §1, §8, §11
+PD-02
+§4
+Pendente de decisão
+Acesso somente de leitura ao código do principal para a auditoria do §9
+O protocolo exige auditoria de algo que o EX não contém
+GX Vídeos §4, §9; Hub §8
+PD-03
+§4
+Pendente de decisão
+Como o vídeo é reproduzido no aplicativo mobile
+Hub §11 não aprova WebView ou PWA por padrão; Vídeos Curtos §20 diz “player web integrado”
+Hub §11; Vídeos Curtos §20
+CDS-05
+§5
+Correção segura
+Regras de busca substituídas por remissão à Busca, mantendo o que é próprio da mídia
+O texto repetia a regra de outro dono; os DMEs já têm três versões dela
+Hub §14; Busca §2, §8, §21; OBS-12, 20
+CDS-06
+§6
+Correção segura
+Passos 5 e 6 fundidos; estados alinhados a Vídeos Curtos mais “erro”; “aprovado” esclarecido
+Havia dois passos de registro iguais; “aprovado” sugeria revisão humana, que a Governança deixa para depois
+Vídeos Curtos §13.1; Governança §11
+CTP-02
+§6
+Complementação proposta
+Upload direto com credencial curta; estado do processamento por evento idempotente com reconciliação
+Evita trafegar o arquivo pelo backend e protege contra evento repetido ou perdido
+Governança §7 (travas); Motores §12 (idempotência)
+PF-01
+§6, §7
+Pendente de fonte
+Recursos do plano do fornecedor a confirmar
+O próprio DME manda não presumir recursos sem confirmação
+GX Vídeos §3, §7
+CDS-07
+§6
+Correção segura
+Preservação do vídeo original referenciada
+Exigida pela Governança e ausente aqui
+Governança §11, §9.2
+PD-04
+§6
+Pendente de decisão
+Prazo e custo da preservação do original
+Governança §9.2 exige prazo por categoria
+Governança §9.2, §11
+CTP-03
+§7
+Complementação proposta
+Retirada, bloqueio e remoção precisam impedir a reprodução, não só a descoberta
+Com endereço público e permanente, o vídeo retirado segue acessível por link
+GX Vídeos §7; Vídeos Curtos §13.4; Governança §11
+CTP-04
+§8
+Complementação proposta
+Rate limiting nos endpoints de upload; Circuit Breaker no processamento
+Sem cota de publicação, o upload é a porta de abuso e de custo
+OBS-05; Governança §9.3; Motores §12.1
+PD-05
+§8
+Pendente de decisão
+Lista das “medidas de proteção previamente autorizadas”
+OBS-05, OBS-07 e este DME as citam, mas ela não existe
+OBS-05, OBS-07; GX Vídeos §8
+CTP-05
+§10
+Complementação proposta
+Sete critérios de aceite adicionais
+Derivados de regras já canônicas
+Vídeos Curtos §13, §20; Governança §9.3
+PD-06
+Ficha
+Pendente de decisão
+Nenhum DME é dono das regras funcionais dos vídeos de maior duração
+Vídeos Curtos cobre o feed; este DME cobre a técnica
+Vídeos Curtos §20; Hub §14
+CDS-08
+§14
+Correção segura
+Nova seção de pendências
+Padrão adotado nas demais revisões
+Hub §14
+Parte 3 — Fontes e referências
+Lidas integralmente no Notion em 14/11/2026 (última edição entre parênteses). Nenhuma fonte externa ao Notion. Todas aparecem como “não verificadas”.
+• DME — GX Vídeos (31/10/2026): página-base.
+• DME — Vídeos Curtos (31/10/2026): §3, §13.1, §13.4, §20.
+• DME — GX Busca & Descoberta (31/10/2026): §2, §8, §21.
+• DME — Governança (31/10/2026): §7, §9.2, §9.3, §11.
+• DME — Arquitetura de Motores (20/10/2026): §12.1.
+• Hub Gospel X EX (14/11/2026): §1, §8, §11, §14.
+• Observações de ambiguidades (31/10/2026): OBS-05, 06, 07, 12, 20, 22.
+Não relido nesta etapa: DME de Monetização (§15), de modo que as seções 12 e 13 deste documento não foram cruzadas com ele. As propostas CTP-02 e CTP-03 descrevem capacidades que costumam existir em plataformas de vídeo, mas não foram confirmadas na documentação nem no plano contratado do Bunny Stream (PF-01).
+Parte 4 — Pendências restantes
+1.  Vídeos Curtos §20 e a Busca também falam em “player web”; devem ser alinhados depois de PD-03.
+2.  O Hub §14 não lista dono para as regras funcionais de vídeos de maior duração (PD-06).
+3.  Monetização §15 não foi reconferida contra as seções 12 e 13.
+4.  As “medidas de proteção previamente autorizadas” (OBS-05, OBS-07) continuam sem lista (PD-05).
+5.  Prazo, custo e forma de preservação do original (PD-04).
+6.  Nada foi contratado, configurado, integrado ou testado; todo o fluxo do §6 é documental.
+7.  A lista de verificação com o fornecedor (PF-01) precisa ser respondida antes do plano de integração do §9.
+Parte 5 — Decisões que dependem do proprietário
+PD-01 — Fronteira de 3:00. A) “Até 3:00 inclusive” lido literalmente: 180,0 s ou menos é curto; 3:00,4 já é longo. B) Arredondar para o segundo inteiro: 3:00,9 ainda é curto. Recomendação: A, por ser a leitura literal da regra e a mais simples de testar.
+PD-02 — Acesso ao código do Gospel X principal. Permitir ou não que a auditoria somente de leitura do §9 seja feita sobre o código do principal. Recomendação: permitir acesso de leitura; sem ele, o reaproveitamento do Tube Gospel e do player não pode ser avaliado.
+PD-03 — Reprodução no aplicativo. A) Player nativo no aplicativo consumindo o streaming do fornecedor, e player web só na web. B) Player web incorporado no aplicativo. Recomendação: A, por coerência com o Hub §11 (sem WebView por padrão) e por desempenho no feed vertical.
+PD-04 — Original do vídeo. A) Preservar o original enquanto o vídeo existir. B) Preservar por prazo definido. C) Guardar só o registro e o arquivo processado, o que contraria a letra de Governança §11. Recomendação: decidir depois da análise de custo do §9; até lá, B com prazo a definir, e confirmar se C é aceitável para você.
+PD-05 — Proteções previamente autorizadas. Autorizar, como proteção (não como cota de publicação), estas medidas, com valores a definir na auditoria: limite de taxa de upload por conta, teto técnico de tamanho de arquivo, limite de uploads simultâneos e pausa por Circuit Breaker quando o custo passar do orçamento. Recomendação: autorizar as quatro, em vigor desde o lançamento.
+PD-06 — Dono das regras funcionais dos vídeos de maior duração. A) Ampliar Vídeos Curtos §20 para dizer que curtir, comentar, seguir, salvar, compartilhar, denunciar e métricas dos vídeos longos seguem os §8 a §11 de Vídeos Curtos, com só as diferenças específicas. B) Criar seção funcional neste DME. C) Criar DME próprio. Recomendação: A, que evita documento novo e duplicação, mas exige que você confirme que as interações são as mesmas para vídeos longos.
+PF-01 — Confirmar com o fornecedor. (1) Upload direto com credencial de curta duração por vídeo. (2) Notificação de mudança de estado do processamento. (3) Endereços de reprodução assinados e com expiração. (4) Ausência de anúncios automáticos. (5) Conservação do original e seu custo. (6) Custos por armazenamento e entrega no volume previsto.

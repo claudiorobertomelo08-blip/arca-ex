@@ -1,0 +1,6 @@
+{
+  "name": "Gospel X EX — Hub de Arquitetura Funcional",
+  "description": "Ambiente de pesquisa, especificação de DMEs, simulação de perfis, governança, motores e fluxos da arquitetura Gospel X EX.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
