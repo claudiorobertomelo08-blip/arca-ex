@@ -6,13 +6,13 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 ## 3.1 Fundações Obrigatórias (Infraestrutura, Identidade & Segurança)
 
-1. **Stack Oficial Imutável:**
-   - **Backend único:** Supabase (PostgreSQL, Auth, Row Level Security, Storage auxiliar não-vídeo quando aplicável, Edge Functions).
-   - **Hospedagem e entrega de vídeos próprios:** Bunny Stream (metadados, autoria e permissões sempre no Supabase).
-   - **Clientes separados por superfície:**
-     - **Painel Web Administrativo / Institucional (Next.js):** gestão da Igreja, ambiente Web de gestão/Admin Soberano (aprovação manual de artistas e verificação de igrejas, fila de moderação do proprietário).
-     - **Aplicativo Usuário Final / Visitante (React Native / Expo):** consumo público, perfis, busca interna, vínculos, oração e publicação/consumo conforme superfícies aprovadas.
-     - *(Ressalva transparente: caso o fundador decida pela existência de superfície Web pública de usuário final em `PD-06` do Orbital, ela será adicionada explicitamente após Portão 0).*
+1. **Stack Oficial Imutável (`Etapa 1` / `Etapa 2` / `Etapa 3` / `Etapa 4`):**
+   - **Backend único (`Etapa 1`):** Supabase (PostgreSQL, Auth, Row Level Security, Storage auxiliar não-vídeo quando aplicável, Edge Functions).
+   - **Hospedagem e entrega de vídeos próprios (`Etapa 4`, condicionada a `D-05` e `PF-01`):** Bunny Stream (metadados, autoria e permissões sempre no Supabase).
+   - **Clientes separados por superfície (`Hub §11`):**
+     - **Painel Web Administrativo / Institucional (Next.js — `Etapa 2`):** gestão da Igreja, ambiente Web de gestão/Admin Soberano (aprovação manual de artistas e verificação de igrejas, fila de moderação do proprietário conforme `D-03`).
+     - **Aplicativo Usuário Final / Visitante (React Native / Expo — `Etapa 3`):** consumo público, perfis, busca interna, vínculos, oração e publicação/consumo conforme etapas liberadas.
+     - *(Decisão em aberto `D-01` / `Orbital PD-06` no Portão 0: o fundador decidirá se existirá ou não uma superfície Web pública complementar para usuário final/visitante além do App Expo).*
 
 2. **Entrada Única e Identidade-Base (`Cadastro`):**
    - Cadastro e login por **E-mail + Senha** (com verificação obrigatória de e-mail por código/link) e **Continuar com Google**, convergindo para um único **Usuário Final**.
@@ -33,55 +33,73 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 ## 3.2 Núcleo de Perfis e Relacionamentos Aprovados (v1)
 
-5. **Relação Seguir vs Vínculo (`Cadastro`, `Vínculo`, `Hub §14`):**
-   - Botão **Seguir / Deixar de seguir** para Igrejas e Artistas (interesse/assinatura de conteúdo público, nunca cria vínculo nem autoridade).
+5. **Relação Seguir vs Vínculo (`Cadastro`, `Vínculo`, `Hub §14` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
+   - Botão **Seguir / Deixar de seguir** para Igrejas e Artistas (interesse/assinatura de conteúdo público, nunca cria vínculo nem autoridade; eventual exibição pública da contagem total depende de `D-04`).
    - **Vínculo Usuário ↔ Igreja** iniciado exclusivamente pela busca interna (zero QR Code).
    - **Plano Básico no lançamento para todos:** aprovação e recusa estritamente **manuais** pela igreja (`OBS-02`, `OBS-26`).
    - Controle de estados (`pendente`, `ativo`, `recusado`, `encerrado pelo usuário`, `removido pela igreja`, `bloqueado`) + opção da igreja ligar/desligar recebimento de novas solicitações.
-   - **Múltiplos vínculos ativos isolados:** um usuário pode ter vínculo com várias igrejas simultaneamente, interagindo institucionalmente em um contexto de igreja por vez (`OBS-23` — após ADR técnica de validação do contexto JWT/RLS).
+   - **Múltiplos vínculos ativos isolados:** um usuário pode ter vínculo com várias igrejas simultaneamente, interagindo institucionalmente em um contexto de igreja por vez (`OBS-23` — mecanismo técnico exato de validação/troca de contexto depende da ADR **`D-02`** no Portão 0).
    - Bloqueio estrito antes do envio para qualquer interação institucional sem vínculo ativo (`OBS-03`, `OBS-36`).
 
-6. **Perfil Igreja — Recursos Essenciais (`Perfil Igreja`):**
+6. **Perfil Igreja — Recursos Essenciais (`Perfil Igreja` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
    - Cadastro e verificação institucional básica + **Bio Pública da Igreja** (logo, capa, nome, descrição, denominação, endereço, horários de cultos, contatos e links oficiais).
    - Visibilidade pública inicial sem meta mínima de membros (`OBS-11`).
-   - Gestão manual de solicitações de vínculo, administração autônoma de funções/ministérios/departamentos internos e sucessão do responsável sem interferência do Gospel X (`OBS-35`).
-   - Publicação oficial de comunicados/avisos, fotos/galerias e biblioteca essencial de conteúdo com isolamento por igreja e auditoria de quem publicou/editou (todos os vídeos publicados permanecem sempre públicos).
+   - Gestão manual de solicitações de vínculo, administração autônoma de funções/ministérios/departamentos/unidades internos e sucessão do responsável sem interferência do Gospel X (`OBS-35`).
+   - Publicação oficial de comunicados/avisos, textos e fotos/galerias (`church_contents`) com isolamento por igreja e auditoria de quem publicou/editou. *(Publicação de vídeos próprios da igreja ocorre apenas na **`Etapa 4`**, após `D-05` e `PF-01`, mantendo regra de vídeos publicados sempre públicos).*
 
-7. **Pedido de Oração (`Governança §4–6`, `Vínculo §7`):**
+7. **Pedido de Oração (`Governança §4–6`, `Vínculo §7` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
    - Exclusivo para usuário com vínculo ativo na igreja selecionada.
-   - Níveis de privacidade selecionáveis pelo solicitante (equipe autorizada / pastoral / compartilhamento ampliado se habilitado pela igreja).
-   - Ciclo de estados operacionais, resposta pela equipe autorizada dentro do escopo, histórico do solicitante, auditoria de acessos e isolamento total (nunca aparece em busca/feeds públicos).
+   - Níveis de privacidade selecionáveis pelo solicitante (`authorized_team`, `pastoral_only`, `church_shared`).
+   - Ciclo de estados operacionais, resposta pela equipe autorizada dentro do escopo (`prayer_responses`), histórico do solicitante, auditoria de acessos e isolamento total (nunca aparece em busca/feeds públicos).
 
-8. **Perfil Artista — Cantor — Núcleo Básico no *Meu Espaço Artístico* (`Perfil Artista`):**
+8. **Perfil Artista — Cantor — Núcleo Básico no *Meu Espaço Artístico* (`Perfil Artista` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
    - Criação independente de qualquer igreja, em plano Básico gratuito, dentro do ambiente único **Meu Espaço Artístico** (`OBS-40`).
    - Visibilidade pública inicial sem meta mínima de seguidores (`OBS-11`).
-   - Vitrine profissional pública (nome artístico, bio, foto, capa, gêneros/estilos, redes/links, contatos profissionais públicos opcionais, portfólio de músicas/vídeos/fotos/releases).
+   - Vitrine profissional pública (nome artístico, bio, foto, capa, gêneros/estilos, redes/links, contatos profissionais públicos opcionais) e **portfólio não-vídeo** (`artist_portfolio_items`: fotos, releases, discografia declarativa e links). *(Portfólio com streaming de vídeo próprio no Bunny Stream pertence exclusivamente à **`Etapa 4`** após `D-05` e `PF-01`).*
    - Formulário de **qualificação profissional** para solicitar avaliação manual pela gestão Gospel X; envio não concede classificação nem libera recursos avançados automaticamente (`OBS-10`).
    - Divulgação autônoma de parcerias **Igreja ↔ Artista** em conteúdos próprios, sem controle administrativo cruzado (`OBS-29`).
+   - **"Métricas básicas" e "teste 2 meses":** permanecem **bloqueados** salvo decisão expressa contrária do fundador em **`D-04`** (`OBS-25`).
 
-9. **Painel Soberano Mínimo da Gestão Gospel X (Next.js):**
+9. **Painel Soberano Mínimo da Gestão Gospel X (`Next.js + 2FA` — `Etapa 2`):**
    - Fluxo de verificação institucional de novas Igrejas.
    - Fluxo de avaliação e aprovação manual da classificação **Artista Profissional / Consolidado** (`OBS-10`).
-   - Indicadores operacionais mínimos previstos para Visão Soberana (`Hub §7`: contagem simples de usuários, perfis de igreja e vínculos ativos — sem administrar estrutura interna das igrejas).
+   - **Separação estrita de contadores (`D-04`):** contadores operacionais internos mínimos previstos para Visão Soberana (`Hub §7`: quantidade simples de usuários, perfis de igreja e vínculos ativos — sem administrar estrutura interna das igrejas e visíveis apenas ao proprietário soberano) são distintos e **não liberam** métricas pessoais/gerenciais de igrejas/artistas (`GX Analytics §17`) nem contagens públicas de feed (`Vídeos Curtos §11`, em aberto em `D-04`).
 
 ---
 
 ## 3.3 Descoberta, Mídia e Moderação Mínima (Com Fronteiras Conservadoras)
 
-10. **Busca & Descoberta — Camada Interna Determinística:**
+10. **Busca & Descoberta — Camada Interna Determinística (`Etapa 3` inicial + `Etapa 4` após `D-05`):**
     - Porta universal única acessível a visitantes e usuários autenticados (`OBS-18`).
-    - Filtros: **Tudo** (padrão), **Músicas**, **Pregações** e **Igrejas** (**zero** filtro `"Orações"` — `OBS-20`).
-    - Busca apenas no **Catálogo Interno do Gospel X** (Igrejas, Artistas e vídeos próprios no Supabase), sem ampliar permissões (`Buscar ≠ Conceder permissão`). *(Complemento externo Web/YouTube e classificação por IA ficam travados em **D** até fechamento das pendências).*
+    - Filtros aprovados: **Tudo** (padrão), **Músicas**, **Pregações** e **Igrejas** (**zero** filtro `"Orações"` — `OBS-20`).
+    - Na **Etapa 3** (pré-mídia), busca determinística cobre **Igrejas, Artistas e conteúdos/portfólio internos não-vídeo** (sujeito à confirmação de composição do Catálogo Interno em `Busca PF-04`). Após destravamento da **Etapa 4 (`D-05`)**, incorpora os vídeos próprios indexados sob `Músicas` e `Pregações`.
+    - Nunca amplia permissões (`Buscar ≠ Conceder permissão`). *(Complemento externo Web/YouTube e classificação por IA permanecem bloqueados em **D4**).*
 
-11. **Vídeos Curtos (`≤ 3:00`) + Pipeline Base GX Vídeos (Condicionado ao Portão D pré-mídia):**
+11. **Vídeos Curtos (`≤ 3:00`) + Pipeline Base GX Vídeos (`Etapa 4` — Estritamente Condicionada a `D-05`, `PF-01`, `D-03` e `D-04`):**
     - Experiência vertical 9:16 com snap, 1 áudio ativo por vez, pré-carregamento limitado e liberação de recursos fora da janela.
     - Todos os vídeos publicados são públicos, sem cota numérica ou impulsionamento no lançamento (`OBS-05`, `OBS-06`).
-    - Ciclo `rascunho → enviando → processando → publicado` no Bunny Stream + metadados no Supabase, zero anúncios de terceiros (`VAST` desativado).
-    - Interações padrão: curtir, comentar (com notificação ao autor), seguir, salvar referência/link (sem download offline), compartilhar link, denunciar e bloquear autor.
-    - Retirada da circulação a pedido do titular / preservação histórica auditável (sem exclusão definitiva casual para "subir versão melhor").
-    - *(Execução efetiva aguarda resolução rápida no Portão 0 de: `PD-03` player mobile nativo, `PD-01` frações de `180,0s`, confirmação técnica Bunny Stream `PF-01` e ajuste de encaminhamento de denúncias `OBS-27` × `§10`).*
+    - Ciclo `draft → uploading → processando → publicado` no Bunny Stream + metadados no Supabase, zero anúncios de terceiros (`VAST` desativado).
+    - Interações padrão: curtir, comentar, seguir, salvar referência/link (sem download offline), compartilhar link, denunciar e bloquear autor. *(Exibição de contagens públicas no feed depende de **`D-04`**).*
+    - Retirada da circulação a pedido do titular / preservação histórica auditável (`OBS-24`).
+    - **Bloqueio de construção/ativação:** Nenhuma tabela de streaming, endpoint de upload, player HLS ou publicação de vídeo pode ser construída ou ativada antes da decisão expressa do fundador sobre **`D-05`** (`PD-01`, `PD-03`, `PD-04`, `PD-05`, `PD-06` / `OBS-32`), **`D-03`** e validação contratual/técnica do Bunny Stream (**`PF-01`**).
 
-12. **Moderação Mínima de Lançamento + Notificações Essenciais:**
-    - Botão de **Denúncia** (vídeo, comentário, perfil) → registro auditável encaminhado à fila do **proprietário do Gospel X** no painel Next.js (`OBS-27`) + remoção imediata auditável pelo proprietário.
-    - Botão de **Bloqueio pessoal** entre usuários autenticados (independente de denúncia).
-    - **Notificações essenciais** (aprovação de vínculo, resposta de oração, comentário em vídeo publicado), com fila idempotente (`Edge Function`) e respeito às preferências/opt-out do usuário.
+12. **Moderação Mínima de Lançamento + Notificações Essenciais (`Etapa 1–4`):**
+    - **Bloqueio pessoal** entre usuários autenticados (independente de denúncia — `Etapa 1/3`).
+    - **Denúncia** (perfis/conteúdos não-vídeo na `Etapa 2/3`; vídeos/comentários somente após `Etapa 4`) com registro auditável e remoção auditável sem punição automática por IA (`OBS-27`).
+    - **Pendência bloqueante `D-03`:** O encaminhamento exato na v1 (somente fila do proprietário conforme `OBS-27` vs proprietário + autor conforme `Vídeos Curtos §10`), prazos (SLA), prioridades e sanções proporcionais ficam **abertos para decisão do fundador no Portão 0**.
+    - **Notificações essenciais** com fila idempotente (`Edge Function` — `Etapa 1`) e opt-out do usuário:
+      - Ativadas nas `Etapas 2/3`: aprovação/decisão de vínculo e resposta de pedido de oração;
+      - Ativadas somente na `Etapa 4` (pós-`D-05`): comentário em vídeo publicado.
+
+---
+
+## 3.4 Mapa Resumido de Destino por Etapa (Paridade `03` × `07` × `08`)
+
+| Bloco de Escopo (`03`) | Etapa de Banco (`07`/`08`) | Etapa de Interface/Fluxo | Portões/Decisões Ligadas |
+|---|---|---|---|
+| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, LGPD** | Etapa 1 | Etapa 1 + Etapa 2/3 + Etapa 5 (`429`) | `D-02` (ADR contexto antes da Etapa 1); `D-01` (superfície Web) |
+| **5, 6, 7, 9. Seguir, Vínculo, Igreja (não-vídeo), Oração, Painel Soberano** | Etapa 1 | Etapa 2 (Next.js) + Etapa 3 (Expo) | `D-02`, `D-04` (contadores `Hub §7` vs métricas/contagens) |
+| **8. Artista — Meu Espaço Artístico (não-vídeo)** | Etapa 1 | Etapa 3 (Expo) + Etapa 2 (Avaliação Soberana) | `D-04` (confirmação do bloqueio de Métricas básicas) |
+| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (perfis/textos) + Etapa 4 (vídeos) | `Busca PF-04`, `D-05` (para vídeos) |
+| **12. Bloqueio, Denúncia e Notificações Essenciais** | Etapa 1 | Etapa 2/3 (vínculo/oração/perfis) + Etapa 4 (vídeos) | `D-03` (roteamento/SLA), `D-05` (eventos de vídeo) |
+| **11. Vídeos Curtos + Pipeline Bunny Stream** | **Etapa 4** | **Etapa 4** | **`D-05` (`PD-01..06`, `OBS-32`), `PF-01`, `D-03`, `D-04`** |

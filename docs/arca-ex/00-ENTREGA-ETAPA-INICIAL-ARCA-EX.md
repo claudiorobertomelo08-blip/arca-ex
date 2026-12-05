@@ -18,8 +18,9 @@
 | **4. Evolução Futura (B)** | [`04-BACKLOG-FUTURO-CATEGORIA-B.md`](./04-BACKLOG-FUTURO-CATEGORIA-B.md) | Backlog preservado de recursos adiados por complexidade/bloqueio/prioridade |
 | **5. Pendências, Propostas e Descontinuados (D, C, E)** | [`05-PENDENCIAS-PROPOSTAS-DESCONTINUADOS-C-D-E.md`](./05-PENDENCIAS-PROPOSTAS-DESCONTINUADOS-C-D-E.md) | Catálogo completo de `OBS`, `PD`, `PF` e riscos (**D**), além de **C** e **E** isolados |
 | **6. Auditoria Preliminar do Código** | [`06-AUDITORIA-CODIGO-ANTIGO.md`](./06-AUDITORIA-CODIGO-ANTIGO.md) | Auditoria arquivo por arquivo do `arca-ex@c4ae8e1` (`/app/applet`) vs Notion |
-| **7. Arquitetura Enxuta (v1)** | [`07-ARQUITETURA-ENXUTA-ARCA-EX.md`](./07-ARQUITETURA-ENXUTA-ARCA-EX.md) | Arquitetura exclusivamente para **Categoria A** (Supabase + RLS + Bunny Stream + Next.js/Expo) |
-| **8. Plano de Construção em Etapas** | [`08-PLANO-CONSTRUCAO-ETAPAS.md`](./08-PLANO-CONSTRUCAO-ETAPAS.md) | Etapas verificáveis com critérios objetivos de aceite e Portão 0 obrigatório |
+| **7. Arquitetura Enxuta (v1)** | [`07-ARQUITETURA-ENXUTA-ARCA-EX.md`](./07-ARQUITETURA-ENXUTA-ARCA-EX.md) | Arquitetura exclusivamente para **Categoria A** (Supabase + RLS 14 Elos + Bunny Stream condicionado a `D-05`) |
+| **8. Plano de Construção em Etapas** | [`08-PLANO-CONSTRUCAO-ETAPAS.md`](./08-PLANO-CONSTRUCAO-ETAPAS.md) | Etapas verificáveis com critérios objetivos de aceite, matriz de status de testes e Portão 0 obrigatório |
+| **9. Consolidação Revisão ChatGPT R1** | [`09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md`](./09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md) | Parecer ponto a ponto (1–8), divergências resolvidas, pendências abertas e declaração de zero código implementado |
 
 ---
 
