@@ -73,3 +73,60 @@ Declara-se formalmente que, nesta rodada documental:
 | `docs/arca-ex/07-ARQUITETURA-ENXUTA-ARCA-EX.md` | Reescrito | Matriz de rastreabilidade das 24 tabelas (`E1` vs `E4`), mapeamento explícito dos 14 elos canônicos (`§7.3`), separação de vídeos (`§7.4`), separação de métricas (`§7.5`) e neutralidade `D-01`/`D-02`. |
 | `docs/arca-ex/08-PLANO-CONSTRUCAO-ETAPAS.md` | Reescrito | Sincronização de 20 tabelas em E1 e 4 em E4, Portão 0 neutro, critérios obrigatórios completos e tabela formal separando `Especificação / Implementado / Executado / Comprovado`. |
 | `docs/arca-ex/09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md` | Criado | Parecer consolidado desta rodada (resposta 1–8, divergências, pendências, declaração de zero código e inventário de arquivos). |
+
+---
+
+## 9.6 Complemento — Auditoria Independente #2 (Após Commit `97ea96e` — 6 Ajustes Finais)
+
+**Data:** 05/12/2026  
+**Commit base auditado:** `97ea96e8c875b608203063c5d3ebb375294b9333`  
+**Autorização vigente:** **Correções documentais complementares. ZERO implementação de código, migração SQL ou teste. Esta rodada não constitui aprovação do Portão 0.**
+
+### 9.6.1 Confirmação Explícita de Zero Código e Zero Execução
+
+Confirma-se formalmente que também nesta segunda rodada:
+- **Nenhum código de produto** (`src/`, Next.js, Expo, Express ou Edge Functions) foi criado ou alterado;
+- **Nenhuma migração SQL ou política RLS** foi criada ou aplicada;
+- **Nenhum teste de produto** foi implementado ou executado;
+- O repositório `gospelx-ex`, o Notion oficial e ambientes reais permanecem **100% intocados**.
+
+### 9.6.2 Resposta aos Seis Pontos da Auditoria #2
+
+| # | Ajuste Solicitado | Correção Aplicada | Documentos Atualizados |
+|---|---|---|---|
+| **1** | **PF-04 — Composição do Catálogo Interno:** retirar do Portão 0; não bloquear a fundação; manter busca limitada ao escopo aprovado na E3 e expansão na E4. | `Busca PF-04` removida do Portão 0 (`08`), reclassificada no Bloco D4 (`05`) e vinculada exclusivamente à **Etapa 3** (busca limitada ao escopo já aprovado enquanto não confirmada) e expansão na **Etapa 4**. | `02`, `03`, `05`, `08` |
+| **2** | **Separação entre `D-03` e `Busca PF-03` (Observador):** não misturar moderação com Observador de Uso e Segurança; registrar `PF-03` separadamente com finalidade, dependência e etapa. | `D-03` ficou restrita a denúncias, SLAs, prioridades e sanções de moderação. `Busca PF-03` foi separada em item próprio (`02` #44b e `05` Bloco D4) especificando finalidade, dependência (`Governança` + `GX Analytics`) e condição de ficar fora da v1 inicial sem autorização expressa. | `02`, `03`, `05`, `08` |
+| **3** | **Correção técnica sobre RLS, proteção de colunas e `auth.uid()` (`07` §7.3):** distinguir RLS de linha vs proteção de colunas; remover ID de conta fornecido pelo cliente da assinatura `authorize_14_links(...)`. | Elo 11 reescrito: **PostgreSQL RLS controla acesso a linhas**, enquanto colunas/campos sensíveis são protegidos por privilégios de coluna (`GRANT/REVOKE`), `views` restritas, funções controladas ou projeções explícitas combinadas com RLS. Na assinatura `authorize_14_links(...)`, `p_account_id` foi removido dos parâmetros e substituído por obtenção exclusiva via `auth.uid()` no servidor, preservando todos os **14 elos na ordem canônica**. | `07` (§7.3), `08` (Etapa 1) |
+| **4** | **Distinção entre `Pessoa` (`accounts.person_ref`) e `Conta` (`accounts.id`):** explicar unicidade, convergência e-mail/Google, prevenção de duplicidade/associação indevida e recuperação sem inventar tabela extra. | Incluída subseção específica em `07` §7.3 demonstrando: `person_ref` imutável 1:1 com `accounts.id`, convergência via `auth.identities` no Supabase Auth após e-mail verificado, travas `UNIQUE` e pré-verificação de posse de e-mail, adequação integral do modelo atual aos requisitos aprovados da v1 (registrando apenas como hipótese futura não aprovada eventual suporte a múltiplos e-mails por pessoa) e preservação de `person_ref`/vínculos na recuperação (`OBS-38`). | `07` (§7.3) |
+| **5** | **Critério de aceite da Etapa 5 (`08`):** não bloquear v1 por pendências futuras (`Orbital`, `IA EX`, busca externa). | Critério reescrito exigindo: **(a)** nenhuma pendência **D** aberta nos módulos efetivamente liberados da v1; **(b)** todas as decisões obrigatórias desses módulos resolvidas; **(c)** zero funcionalidade **B, C ou E** implementada; e **(d)** evidências dos testes obrigatórios executados e aprovados — mantendo pendências futuras documentadas e isoladas. | `08` (Etapa 5 e tabela de controle) |
+| **6** | **Rate Limiting — distribuição única coerente (`03`, `07`, `08`):** diferenciar preparação arquitetural, implementação efetiva por camada e validação de carga `429`. | Alinhada distribuição única em 3 fases nos três documentos: **Fase 1 (Etapa 1):** política/contratos de borda; **Fase 2 (Etapas 1–4):** implementação efetiva (Auth/borda base na E1, painel Web na E2, App na E3, upload Bunny pós-`D-05` na E4); **Fase 3 (Etapa 5):** testes de carga e validação final de respostas `429`. | `02` (#10), `03` (#3, §3.4), `07` (§7.1, §7.6), `08` (Etapas 1–5) |
+
+### 9.6.3 Divergências Corrigidas na Rodada 2
+1. `08` Portão 0 e `09` §9.4.A listavam `Busca PF-04` junto a `D-01..D-05` como bloqueio pré-Etapa 1 → removida do Portão 0 e restrita às Etapas 3–4.
+2. `02` (#42), `08` (`D-03`) e `09` (§9.4.A) misturavam `Busca PF-03` (Observador) na decisão `D-03` (Moderação) → separados em domínios independentes.
+3. `07` §7.3 atribuía controle de sensibilidade de campo apenas a "RLS" e recebia `p_account_id` como parâmetro de entrada → corrigido para RLS de linha + privilégios de coluna/`views`/projeções + resolução exclusiva por `auth.uid()` no servidor.
+4. `07` §7.3 citava `accounts.person_ref` sem detalhar convergência e-mail/Google, prevenção de duplicidade e recuperação → documentado integralmente sem inventar tabela extra.
+5. `08` Etapa 5 exigia ausência genérica de "D em aberto" → refinado para pendências **D** ligadas aos módulos efetivamente liberados na v1.
+6. `03`, `07` e `08` citavam Rate Limiting de forma dispersa → consolidado em ciclo único de 3 fases coerentes.
+
+### 9.6.4 Pendências Que Continuam Dependendo do Fundador (Estado Atualizado)
+- **Portão 0 (pré-Etapa 1 — estritamente `D-01` a `D-05`):**
+  - `D-01` (`Orbital PD-06`): superfície Web pública para usuário final/visitante (sim/não).
+  - `D-02` (`OBS-23` / `Governança §9.1`): ADR técnica de contexto em múltiplos vínculos (opções neutras A/B/C).
+  - `D-03` (`OBS-27` × `Vídeos Curtos §10`): encaminhamento de denúncias, SLAs, prioridades e ações proporcionais *(sem incluir `Busca PF-03`)*.
+  - `D-04` (`OBS-25` × `Hub §7` × `Vídeos Curtos §11`): fronteiras entre contadores internos soberanos, `"Métricas básicas"` e contagens públicas.
+  - `D-05` (`GX Vídeos PD-01..06`, `PF-01`, `OBS-32`): critérios e contrato Bunny Stream para liberar futuramente a `Etapa 4` (podendo ser decidida no Portão 0 ou antes da `Etapa 4`).
+- **Específica da Busca nas Etapas 3–4 (não bloqueia Portão 0 nem Etapas 1–2):**
+  - `Busca PF-04`: confirmação da composição ampliada do Catálogo Interno.
+- **Fora da v1 inicial / Pós-v1 (isoladas para não bloquear a v1):**
+  - `Busca PF-03` (`OBS-21` — Observador de Uso e Segurança), Bloco `D2` (`GX Orbital`), Bloco `D3` (`GX IA EX` + `Motores §13.6`), Bloco `D4` restante (Busca Externa/YouTube + limpeza redacional no Notion).
+
+### 9.6.5 Arquivos Alterados nesta Rodada 2
+- `docs/arca-ex/00-ENTREGA-ETAPA-INICIAL-ARCA-EX.md`
+- `docs/arca-ex/02-MATRIZ-CLASSIFICACAO-A-B-C-D-E.md`
+- `docs/arca-ex/03-ESCOPO-V1-CATEGORIA-A.md`
+- `docs/arca-ex/05-PENDENCIAS-PROPOSTAS-DESCONTINUADOS-C-D-E.md`
+- `docs/arca-ex/07-ARQUITETURA-ENXUTA-ARCA-EX.md`
+- `docs/arca-ex/08-PLANO-CONSTRUCAO-ETAPAS.md`
+- `docs/arca-ex/09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md` *(preserva histórico R1 em `9.1–9.5` e acrescenta complemento R2 em `9.6`)*
+

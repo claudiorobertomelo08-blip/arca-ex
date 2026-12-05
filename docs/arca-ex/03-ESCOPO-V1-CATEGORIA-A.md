@@ -24,7 +24,7 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
    - Modelagem relacional respeitando integralmente a cadeia canônica de **14 elos** (`Pessoa → Conta → Perfil → Vínculo → Função/Cargo → Ministério/Departamento → Unidade/Local → Recurso → Permissão → Ação → Dados acessíveis → Escopo → Contexto → Período`).
    - Políticas **RLS** em todas as tabelas com padrão *deny by default*, validação server-side e proibição de confiar em identificadores enviados pelo cliente.
    - **Trava "Mobile sem dados financeiros" (`Governança §8`):** tokens destinados ao app mobile sem *capability* financeira retornam `403 Forbidden` em rotas sensíveis; cache offline mobile proibido para dados sensíveis (expirável e limpo no logout).
-   - **Rate limiting** na borda (`429 Too Many Requests`) para autenticação e mutações, **soft delete** (`deleted_at` / `is_active = false`) e fluxo de encerramento de conta compatível com LGPD (`OBS-24`).
+   - **Rate limiting na borda (`429 Too Many Requests` — `Governança §9.3`):** ciclo distribuído de forma única e coerente: **preparação arquitetural/política de limites** na `Etapa 1`, **implementação efetiva por rota/camada** nas `Etapas 1–4` (auth/borda base na E1, mutações Admin/App nas E2–E3, upload Bunny pós-`D-05` na E4) e **testes de carga e validação final de `429`** na `Etapa 5`; combinado com **soft delete** (`deleted_at` / `is_active = false`) e encerramento LGPD (`OBS-24`).
 
 4. **Independência Sem IA Externa (`GX IA EX §2.1`):**
    - Todas as funcionalidades da v1 funcionam 100% de maneira determinística sem depender de LLM/IA externa.
@@ -72,8 +72,8 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 10. **Busca & Descoberta — Camada Interna Determinística (`Etapa 3` inicial + `Etapa 4` após `D-05`):**
     - Porta universal única acessível a visitantes e usuários autenticados (`OBS-18`).
     - Filtros aprovados: **Tudo** (padrão), **Músicas**, **Pregações** e **Igrejas** (**zero** filtro `"Orações"` — `OBS-20`).
-    - Na **Etapa 3** (pré-mídia), busca determinística cobre **Igrejas, Artistas e conteúdos/portfólio internos não-vídeo** (sujeito à confirmação de composição do Catálogo Interno em `Busca PF-04`). Após destravamento da **Etapa 4 (`D-05`)**, incorpora os vídeos próprios indexados sob `Músicas` e `Pregações`.
-    - Nunca amplia permissões (`Buscar ≠ Conceder permissão`). *(Complemento externo Web/YouTube e classificação por IA permanecem bloqueados em **D4**).*
+    - Na **Etapa 3** (pré-mídia), busca determinística cobre estritamente o escopo documental já aprovado para esta fase (**Igrejas e Artistas públicos**). Após destravamento da **Etapa 4 (`D-05`)**, incorpora os vídeos próprios indexados sob `Músicas` e `Pregações`. Eventual ampliação do Catálogo Interno (`Busca PF-04`) é específica da Busca (Etapa 3/4), não bloqueia a fundação e permanece fora até confirmação.
+    - Nunca amplia permissões (`Buscar ≠ Conceder permissão`). *(Complemento externo Web/YouTube, classificação por IA e `Observador PF-03` permanecem fora da v1 inicial sem autorização).*
 
 11. **Vídeos Curtos (`≤ 3:00`) + Pipeline Base GX Vídeos (`Etapa 4` — Estritamente Condicionada a `D-05`, `PF-01`, `D-03` e `D-04`):**
     - Experiência vertical 9:16 com snap, 1 áudio ativo por vez, pré-carregamento limitado e liberação de recursos fora da janela.
@@ -97,9 +97,9 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 | Bloco de Escopo (`03`) | Etapa de Banco (`07`/`08`) | Etapa de Interface/Fluxo | Portões/Decisões Ligadas |
 |---|---|---|---|
-| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, LGPD** | Etapa 1 | Etapa 1 + Etapa 2/3 + Etapa 5 (`429`) | `D-02` (ADR contexto antes da Etapa 1); `D-01` (superfície Web) |
+| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, Rate Limit e LGPD** | Etapa 1 | Etapa 1 (política/auth base), Etapas 2–4 (rotas), Etapa 5 (carga `429`) | `D-02` (ADR contexto antes da Etapa 1); `D-01` (superfície Web) |
 | **5, 6, 7, 9. Seguir, Vínculo, Igreja (não-vídeo), Oração, Painel Soberano** | Etapa 1 | Etapa 2 (Next.js) + Etapa 3 (Expo) | `D-02`, `D-04` (contadores `Hub §7` vs métricas/contagens) |
 | **8. Artista — Meu Espaço Artístico (não-vídeo)** | Etapa 1 | Etapa 3 (Expo) + Etapa 2 (Avaliação Soberana) | `D-04` (confirmação do bloqueio de Métricas básicas) |
-| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (perfis/textos) + Etapa 4 (vídeos) | `Busca PF-04`, `D-05` (para vídeos) |
-| **12. Bloqueio, Denúncia e Notificações Essenciais** | Etapa 1 | Etapa 2/3 (vínculo/oração/perfis) + Etapa 4 (vídeos) | `D-03` (roteamento/SLA), `D-05` (eventos de vídeo) |
+| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (escopo já aprovado) + Etapa 4 (vídeos) | `D-05` (para vídeos); `Busca PF-04` (apenas para eventual expansão de catálogo na E3/E4) |
+| **12. Bloqueio, Denúncia e Notificações Essenciais** | Etapa 1 | Etapa 2/3 (vínculo/oração/perfis) + Etapa 4 (vídeos) | `D-03` (roteamento/SLA de moderação), `D-05` (eventos de vídeo) |
 | **11. Vídeos Curtos + Pipeline Bunny Stream** | **Etapa 4** | **Etapa 4** | **`D-05` (`PD-01..06`, `OBS-32`), `PF-01`, `D-03`, `D-04`** |

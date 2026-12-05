@@ -34,7 +34,7 @@ Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A
 |                                                                       |
 |  - Supabase Auth: E-mail verificado + Google OAuth (Identidade única) |
 |  - Edge Middleware / Edge Functions:                                  |
-|      • Rate Limiting de Borda (429 — Etapa 5)                         |
+|      • Rate Limiting de Borda (Política/Auth E1 · Rotas E2–4 · Carga E5)|
 |      • Validação de Capability/Audience (403 se mobile em rota admin) |
 |      • Fila idempotente de Notificações Essenciais                    |
 |      • Orquestração Upload/Webhooks Bunny (SOMENTE Etapa 4 pós-D-05)  |
@@ -110,32 +110,42 @@ Por determinação expressa de `Governança §3` (*"Nenhum outro documento deve 
 | **8** | **Recurso** | `church_role_permissions.resource_code` (ex.: `prayer_requests`, `church_memberships`, `church_contents`, `church_roles`) | Função RLS exige correspondência exata entre o `resource_code` autorizado e a tabela/entidade alvo da operação | Cargo autorizado para `church_contents` não obtém acesso ao recurso `church_memberships` nem `prayer_requests` |
 | **9** | **Permissão** | `church_role_permissions.permission_code` (`allow` explícito — padrão *deny by default*) | Sem linha explícita ativa na matriz de permissões daquele papel, o banco retorna `FALSE` | Cargo recém-criado sem permissões atribuídas nega qualquer consulta ou escrita privilegiada |
 | **10** | **Ação** | `church_role_permissions.action_code` (`read`, `create`, `publish`, `edit`, `remove`, `respond`, `approve`, `administer`, `execute`) | Políticas SQL distintas para `SELECT`, `INSERT`, `UPDATE`, `DELETE` e RPCs específicas por verbo | Quem possui apenas `read`/`respond` em oração não consegue `approve` vínculos nem `remove` conteúdos |
-| **11** | **Dados acessíveis** | Views/projeções explícitas (`public_church_profiles_view`, `prayer_requests` filtrado por nível) e RLS por sensibilidade de campo | Impede retorno de campos privados (`auth.users.email`, tokens, campos `pastoral_only`) mesmo quando o usuário tem leitura parcial da tabela | Busca pública nunca expõe e-mail/telefone privados de `accounts`; equipe comum nunca lê campo/registro marcado `pastoral_only` |
+| **11** | **Dados acessíveis** | Privilégios de coluna (`GRANT`/`REVOKE`), `views` restritas, funções controladas (`SECURITY DEFINER`/RPC) e políticas RLS de linha (ex.: `public_church_profiles_view`, filtro por `visibility_level`) | **PostgreSQL RLS controla acesso a linhas**; a proteção de campos/colunas sensíveis (`accounts.auth_email`, tokens, campos `pastoral_only`) é aplicada via privilégios específicos de coluna, `views` com projeção controlada ou funções/RPCs explícitas combinadas com RLS | Busca pública nunca retorna e-mail/telefone privados de `accounts`; equipe comum nunca lê registros nem campos classificados como `pastoral_only` |
 | **12** | **Escopo** | `membership_role_assignments.scope_type` (`church`, `unit`, `ministry`, `team`, `own_records`) + `prayer_requests.visibility_level` | Confere se o `scope_type` do papel cobre o alcance do registro (`row.church_id`, `row.unit_id`, `row.ministry_id`, `row.visibility_level`) | Usuário comum lê apenas `own_records` em `prayer_requests`; equipe com escopo `authorized_team` não lê `pastoral_only` |
 | **13** | **Contexto** | `membership_role_assignments.context_type` (`global`, `church`, `group`, `content`, `relationship`) + parâmetro de igreja ativa (`D-02`) | Exige correspondência entre o contexto da operação e `active_church_id` (`OBS-23`: 1 igreja por operação) | Usuário vinculado simultaneamente às Igrejas A e B operando no contexto A recebe negação total ao tentar ler/gravar dados da Igreja B |
 | **14** | **Período** | `membership_role_assignments.valid_from`, `valid_until`, `revoked_at` + `church_memberships.ended_at` | Exige `now() >= valid_from AND (valid_until IS NULL OR now() <= valid_until) AND revoked_at IS NULL` | Permissão com `valid_until` vencido ou `revoked_at` preenchido passa a falhar imediatamente no próximo request |
 
+### Distinção Documental entre Pessoa (`Elo 1`) e Conta Gospel X (`Elo 2`)
+
+No modelo v1, `accounts.person_ref` representa **Pessoa** (`Elo 1`) e `accounts.id` (1:1 com `auth.users.id`) representa **Conta Gospel X** (`Elo 2`):
+1. **Manutenção da identidade única da pessoa:** `accounts.person_ref` é um identificador único, obrigatório e imutável gerado na criação da conta-base. Perfis e relacionamentos (`public_profiles`, `artist_profiles`, `church_memberships`, `church_roles`) referenciam a conta/titular sem jamais criar contas duplicadas por papel ou perfil (`Cadastro §1–6`).
+2. **Convergência de entrada por e-mail e Google para a mesma conta:** o Supabase Auth vincula identidades (`auth.identities`: provedor `email` e provedor `google`) sob um mesmo `auth.users.id` quando o e-mail é verificado, convergindo para uma única linha em `accounts` (`1:1`). Não existe "usuário Google" separado de "usuário de e-mail" (`Cadastro §3–5`).
+3. **Prevenção contra duplicação ou associação indevida de identidades:** garantida pela unicidade de e-mail verificado no Supabase Auth, restrições `UNIQUE` em `accounts.person_ref` e `artist_profiles.user_id`, e exigência obrigatória de verificação de posse de e-mail (`Cadastro §4`) antes de qualquer vinculação de provedor OAuth (impedindo sequestro prévio por e-mail não verificado).
+   - *Avaliação de adequação vs eventual lacuna:* o modelo atual (`auth.users` 1:1 `accounts` com `person_ref` único) **atende integralmente aos requisitos aprovados para a v1**. Se em evolução futura surgir demanda para uma mesma pessoa física operar múltiplos e-mails verificados distintos sob um único `person_ref`, tal cenário exigiria **proposta técnica futura** de entidade separada `persons` (`1:N accounts`) com validação formal de titularidade — permanecendo fora da v1 e **sem** criação de tabela extra ou tratamento como decisão aprovada agora.
+4. **Preservação na recuperação de conta:** o fluxo de recuperação (`Cadastro §4.1`, `OBS-38`) restaura exclusivamente a credencial de acesso da mesma linha `auth.users.id` / `accounts.id` (seguindo apenas o fluxo do provedor Google quando a conta é Google, sem criar senha paralela), preservando intactos `person_ref`, `church_memberships`, `membership_role_assignments` e `artist_profiles`. Recuperar acesso nunca transfere cargos ou titularidade institucional nem aceita dados públicos como prova de posse (`OBS-35`, `OBS-38`).
+
 ### Assinatura Conceitual da Função Central RLS (Pendente da ADR `D-02`)
 
 ```sql
--- Assinatura conceitual cobrindo explicitamente os 14 elos de Governança §3:
--- O mecanismo de transporte e validação do parâmetro p_context_church_id
--- (parâmetro explícito vs claim JWT versionado vs híbrido) permanece ABERTO em D-02 até o Portão 0.
+-- Assinatura conceitual cobrindo os 14 elos de Governança §3 sem aceitar ID de conta do cliente:
+-- O identificador da conta é obtido EXCLUSIVAMENTE de auth.uid() no servidor (nunca por parâmetro).
+-- O mecanismo de transporte/validação de p_context_church_id (D-02 / OBS-23) permanece aberto até Portão 0.
 authorize_14_links(
-  p_account_id        uuid,        -- Elos 1-2: Pessoa / Conta (via auth.uid())
-  p_profile_type      text,        -- Elo 3: Perfil ativo
-  p_context_church_id uuid,        -- Elos 4 & 13: Vínculo & Contexto ativo (D-02)
-  p_target_unit_id    uuid,        -- Elo 7: Unidade/Local
+  p_profile_type       text,       -- Elo 3: Perfil ativo
+  p_context_church_id  uuid,       -- Elos 4 & 13: Vínculo & Contexto ativo (D-02)
+  p_target_unit_id     uuid,       -- Elo 7: Unidade/Local
   p_target_ministry_id uuid,       -- Elo 6: Ministério/Departamento
-  p_resource_code     text,        -- Elo 8: Recurso
-  p_permission_code   text,        -- Elo 9: Permissão
-  p_action_code       text,        -- Elo 10: Ação
-  p_data_tier         text,        -- Elo 11: Dados acessíveis / nível de projeção
-  p_required_scope    text,        -- Elo 12: Escopo
-  p_context_type      text         -- Elo 13: Contexto (church/group/content/relationship/global)
+  p_resource_code      text,       -- Elo 8: Recurso
+  p_permission_code    text,       -- Elo 9: Permissão
+  p_action_code        text,       -- Elo 10: Ação
+  p_data_tier          text,       -- Elo 11: Dados acessíveis (combinado a projeções/views/colunas)
+  p_required_scope     text,       -- Elo 12: Escopo
+  p_context_type       text        -- Elo 13: Contexto (church/group/content/relationship/global)
 ) RETURNS boolean;
--- Internamente valida: Elo 5 (church_roles), Elo 14 (valid_from..valid_until, revoked_at IS NULL, now())
--- e church_memberships.status = 'active'.
+-- Execução interna obrigatória server-side:
+-- 1) v_account_id := auth.uid(); IF v_account_id IS NULL THEN RETURN false; END IF;
+-- 2) Resolve Elos 1-2 em `accounts` (`person_ref`, `status = 'active'`, `deleted_at IS NULL`);
+-- 3) Valida Elo 4 (`church_memberships.status = 'active'`), Elo 5 (`church_roles`) e Elo 14 (`valid_from..valid_until`, `revoked_at IS NULL`).
 ```
 
 ---
@@ -182,3 +192,7 @@ Esta arquitetura trata três naturezas distintas de números como domínios isol
 3. **Zero IA e Zero Analytics na v1:** nenhuma dependência de SDK de LLM (`@google/genai` removido do runtime) e zero endpoint/dashboard de `GX Analytics` exposto a perfis (`OBS-25`).
 4. **Zero VAST/Monetização:** player HLS/nativo futuro sem SDK de anúncios nem gateway de pagamento.
 5. **Estratégia `D-02` (`OBS-23`) sem pré-seleção:** até aprovação da ADR técnica no Portão 0, nenhuma escolha entre parâmetro explícito validado em banco, JWT Custom Claim versionado ou modelo híbrido é assumida como fechada.
+6. **Rate Limiting em Três Fases Coerentes (`Governança §9.3`):**
+   - *Preparação arquitetural (Etapa 1):* definição formal dos limites por classe de endpoint (auth, recuperação, vínculos, oração, mutações) e formato de resposta `429` sem vazamento de segredos/PII;
+   - *Implementação efetiva por camada (Etapas 1–4):* rate limit nativo de Auth e borda base na Etapa 1, aplicação nas rotas/mutações de Admin e App nas Etapas 2–3, e aplicação em emissão de upload Bunny Stream pós-`D-05` na Etapa 4;
+   - *Validação de carga e aceite (`429`) (Etapa 5):* testes integrados de carga, abuso e conformidade de resposta `429`.
