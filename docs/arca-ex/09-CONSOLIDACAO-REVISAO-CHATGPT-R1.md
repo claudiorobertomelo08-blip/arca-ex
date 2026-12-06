@@ -109,13 +109,14 @@ Confirma-se formalmente que também nesta segunda rodada:
 5. `08` Etapa 5 exigia ausência genérica de "D em aberto" → refinado para pendências **D** ligadas aos módulos efetivamente liberados na v1.
 6. `03`, `07` e `08` citavam Rate Limiting de forma dispersa → consolidado em ciclo único de 3 fases coerentes.
 
-### 9.6.4 Pendências Que Continuam Dependendo do Fundador (Estado Atualizado)
-- **Portão 0 (pré-Etapa 1 — estritamente `D-01` a `D-05`):**
+### 9.6.4 Pendências Que Continuam Dependendo do Fundador (Estado Atualizado após Auditoria #3)
+- **Portão 0 (pré-Etapa 1 — estritamente `D-01` a `D-04`):**
   - `D-01` (`Orbital PD-06`): superfície Web pública para usuário final/visitante (sim/não).
   - `D-02` (`OBS-23` / `Governança §9.1`): ADR técnica de contexto em múltiplos vínculos (opções neutras A/B/C).
   - `D-03` (`OBS-27` × `Vídeos Curtos §10`): encaminhamento de denúncias, SLAs, prioridades e ações proporcionais *(sem incluir `Busca PF-03`)*.
   - `D-04` (`OBS-25` × `Hub §7` × `Vídeos Curtos §11`): fronteiras entre contadores internos soberanos, `"Métricas básicas"` e contagens públicas.
-  - `D-05` (`GX Vídeos PD-01..06`, `PF-01`, `OBS-32`): critérios e contrato Bunny Stream para liberar futuramente a `Etapa 4` (podendo ser decidida no Portão 0 ou antes da `Etapa 4`).
+- **Portão Pré-Mídia (obrigatório antes da Etapa 4 — não bloqueia Etapas 1, 2 e 3 sem vídeo):**
+  - `D-05` (`GX Vídeos PD-01..06` + `OBS-32`) e `PF-01` (Bunny Stream), além do cumprimento das dependências `D-03` e `D-04` aplicadas a vídeos/comentários/contagens. *(A pendência `D-05` continua registrada e nunca é aprovada por ausência de resposta).*
 - **Específica da Busca nas Etapas 3–4 (não bloqueia Portão 0 nem Etapas 1–2):**
   - `Busca PF-04`: confirmação da composição ampliada do Catálogo Interno.
 - **Fora da v1 inicial / Pós-v1 (isoladas para não bloquear a v1):**
@@ -129,4 +130,39 @@ Confirma-se formalmente que também nesta segunda rodada:
 - `docs/arca-ex/07-ARQUITETURA-ENXUTA-ARCA-EX.md`
 - `docs/arca-ex/08-PLANO-CONSTRUCAO-ETAPAS.md`
 - `docs/arca-ex/09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md` *(preserva histórico R1 em `9.1–9.5` e acrescenta complemento R2 em `9.6`)*
+
+---
+
+## 9.7 Complemento — Auditoria Independente #3 (Após Commit `cc60bb8` — Separação Formal entre Portão 0 e Portão Pré-Mídia)
+
+**Data:** 06/12/2026  
+**Commit base auditado:** `cc60bb83422a014ae9901df237fa757687807443`  
+**Autorização vigente:** **Único ajuste documental complementar. ZERO implementação de código, migração SQL ou teste. Não representa aprovação do Portão 0 nem autorização para iniciar a Etapa 1.**
+
+### 9.7.1 Correção de Governança Aplicada
+Eliminada a contradição entre `08` (que listava `D-05` dentro do Portão 0 pré-Etapa 1) e `09` §9.6.4 (que admitia decidir `D-05` no Portão 0 ou antes da Etapa 4), além do Bloco D1 de `05`. A sequência oficial unificada em **`00`, `02`, `03`, `05`, `07`, `08` e `09`** passa a ser:
+- **Portão 0 (obrigatório antes da Etapa 1):** estritamente **`D-01`, `D-02`, `D-03` e `D-04`**.
+- **Portão Pré-Mídia (obrigatório antes da Etapa 4):** **`D-05` e `PF-01`**, além do cumprimento das dependências **`D-03`** e **`D-04`** aplicadas a vídeos, comentários e contagens.
+
+### 9.7.2 Confirmação Expressa dos 5 Critérios de Consistência
+1. **Etapa 1 pode começar após Portão 0, com `D-01` a `D-04` resolvidos** (incluindo ADR aprovada para `D-02` e definições `D-01`, `D-03` e `D-04`).
+2. **Etapas 2 e 3 não dependem da decisão sobre vídeos** (`D-05` e `PF-01`), desde que permaneçam integralmente sem vídeo, sem Bunny Stream, sem upload e sem player.
+3. **Nenhuma estrutura ou funcionalidade de vídeo é antecipada** nas Etapas 1, 2 ou 3 (tabelas `videos`, `video_comments`, `video_likes`, `saved_video_refs`, Edge Functions de upload/webhook e player permanecem exclusivas da Etapa 4).
+4. **Etapa 4 somente começa após o fechamento formal do Portão Pré-Mídia** (`D-05` integralmente decidido + `PF-01` Bunny Stream confirmado, além das dependências `D-03` e `D-04`).
+5. **A pendência `D-05` continua formalmente registrada como pendente e nunca é considerada aprovada por ausência de resposta.**
+
+### 9.7.3 Declaração de Zero Código e Integridade Externa
+Confirma-se que também nesta rodada:
+- Nenhum código (`src/`), migração SQL, regra RLS ou teste foi criado ou executado;
+- O repositório `gospelx-ex`, o Notion oficial e o Supabase permanecem **100% intocados**.
+
+### 9.7.4 Arquivos Alterados nesta Rodada 3
+- `docs/arca-ex/00-ENTREGA-ETAPA-INICIAL-ARCA-EX.md`
+- `docs/arca-ex/02-MATRIZ-CLASSIFICACAO-A-B-C-D-E.md`
+- `docs/arca-ex/03-ESCOPO-V1-CATEGORIA-A.md`
+- `docs/arca-ex/05-PENDENCIAS-PROPOSTAS-DESCONTINUADOS-C-D-E.md`
+- `docs/arca-ex/07-ARQUITETURA-ENXUTA-ARCA-EX.md`
+- `docs/arca-ex/08-PLANO-CONSTRUCAO-ETAPAS.md`
+- `docs/arca-ex/09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md`
+
 

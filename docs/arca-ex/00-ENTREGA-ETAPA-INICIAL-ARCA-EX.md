@@ -19,8 +19,8 @@
 | **5. Pendências, Propostas e Descontinuados (D, C, E)** | [`05-PENDENCIAS-PROPOSTAS-DESCONTINUADOS-C-D-E.md`](./05-PENDENCIAS-PROPOSTAS-DESCONTINUADOS-C-D-E.md) | Catálogo completo de `OBS`, `PD`, `PF` e riscos (**D**), além de **C** e **E** isolados |
 | **6. Auditoria Preliminar do Código** | [`06-AUDITORIA-CODIGO-ANTIGO.md`](./06-AUDITORIA-CODIGO-ANTIGO.md) | Auditoria arquivo por arquivo do `arca-ex@c4ae8e1` (`/app/applet`) vs Notion |
 | **7. Arquitetura Enxuta (v1)** | [`07-ARQUITETURA-ENXUTA-ARCA-EX.md`](./07-ARQUITETURA-ENXUTA-ARCA-EX.md) | Arquitetura **Categoria A**: 24 tabelas rastreáveis, 14 elos via `auth.uid()`, RLS + proteção de colunas e separação `Pessoa`/`Conta` |
-| **8. Plano de Construção em Etapas** | [`08-PLANO-CONSTRUCAO-ETAPAS.md`](./08-PLANO-CONSTRUCAO-ETAPAS.md) | Etapas 1–5 com Portão 0 (`D-01..D-05`), Rate Limiting coerente, aceite v1 refinado e matriz de status |
-| **9. Consolidação Auditorias R1 e R2** | [`09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md`](./09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md) | Parecer consolidado das Auditorias #1 (8 pontos) e #2 (6 ajustes finais), divergências resolvidas, pendências e declaração zero código |
+| **8. Plano de Construção em Etapas** | [`08-PLANO-CONSTRUCAO-ETAPAS.md`](./08-PLANO-CONSTRUCAO-ETAPAS.md) | Etapas 1–5 com Portão 0 (`D-01..D-04`), Portão Pré-Mídia (`D-05` + `PF-01`), Rate Limiting coerente, aceite v1 refinado e matriz de status |
+| **9. Consolidação Auditorias R1, R2 e R3** | [`09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md`](./09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md) | Parecer consolidado das Auditorias #1, #2 e #3 (separação formal Portão 0 vs Portão Pré-Mídia), divergências resolvidas, pendências e declaração zero código |
 
 ---
 

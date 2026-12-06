@@ -8,7 +8,7 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 1. **Stack Oficial Imutável (`Etapa 1` / `Etapa 2` / `Etapa 3` / `Etapa 4`):**
    - **Backend único (`Etapa 1`):** Supabase (PostgreSQL, Auth, Row Level Security, Storage auxiliar não-vídeo quando aplicável, Edge Functions).
-   - **Hospedagem e entrega de vídeos próprios (`Etapa 4`, condicionada a `D-05` e `PF-01`):** Bunny Stream (metadados, autoria e permissões sempre no Supabase).
+   - **Hospedagem e entrega de vídeos próprios (`Etapa 4`, condicionada ao Portão Pré-Mídia: `D-05` e `PF-01`, além de `D-03` e `D-04`):** Bunny Stream (metadados, autoria e permissões sempre no Supabase).
    - **Clientes separados por superfície (`Hub §11`):**
      - **Painel Web Administrativo / Institucional (Next.js — `Etapa 2`):** gestão da Igreja, ambiente Web de gestão/Admin Soberano (aprovação manual de artistas e verificação de igrejas, fila de moderação do proprietário conforme `D-03`).
      - **Aplicativo Usuário Final / Visitante (React Native / Expo — `Etapa 3`):** consumo público, perfis, busca interna, vínculos, oração e publicação/consumo conforme etapas liberadas.
@@ -75,13 +75,13 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
     - Na **Etapa 3** (pré-mídia), busca determinística cobre estritamente o escopo documental já aprovado para esta fase (**Igrejas e Artistas públicos**). Após destravamento da **Etapa 4 (`D-05`)**, incorpora os vídeos próprios indexados sob `Músicas` e `Pregações`. Eventual ampliação do Catálogo Interno (`Busca PF-04`) é específica da Busca (Etapa 3/4), não bloqueia a fundação e permanece fora até confirmação.
     - Nunca amplia permissões (`Buscar ≠ Conceder permissão`). *(Complemento externo Web/YouTube, classificação por IA e `Observador PF-03` permanecem fora da v1 inicial sem autorização).*
 
-11. **Vídeos Curtos (`≤ 3:00`) + Pipeline Base GX Vídeos (`Etapa 4` — Estritamente Condicionada a `D-05`, `PF-01`, `D-03` e `D-04`):**
+11. **Vídeos Curtos (`≤ 3:00`) + Pipeline Base GX Vídeos (`Etapa 4` — Estritamente Condicionada ao Portão Pré-Mídia: `D-05` + `PF-01`, além de `D-03` e `D-04`):**
     - Experiência vertical 9:16 com snap, 1 áudio ativo por vez, pré-carregamento limitado e liberação de recursos fora da janela.
     - Todos os vídeos publicados são públicos, sem cota numérica ou impulsionamento no lançamento (`OBS-05`, `OBS-06`).
     - Ciclo `draft → uploading → processando → publicado` no Bunny Stream + metadados no Supabase, zero anúncios de terceiros (`VAST` desativado).
     - Interações padrão: curtir, comentar, seguir, salvar referência/link (sem download offline), compartilhar link, denunciar e bloquear autor. *(Exibição de contagens públicas no feed depende de **`D-04`**).*
     - Retirada da circulação a pedido do titular / preservação histórica auditável (`OBS-24`).
-    - **Bloqueio de construção/ativação:** Nenhuma tabela de streaming, endpoint de upload, player HLS ou publicação de vídeo pode ser construída ou ativada antes da decisão expressa do fundador sobre **`D-05`** (`PD-01`, `PD-03`, `PD-04`, `PD-05`, `PD-06` / `OBS-32`), **`D-03`** e validação contratual/técnica do Bunny Stream (**`PF-01`**).
+    - **Bloqueio de construção/ativação:** Nenhuma tabela de streaming, endpoint de upload, player HLS ou publicação de vídeo pode ser construída ou ativada antes do fechamento formal do **Portão Pré-Mídia** pelo fundador sobre **`D-05`** (`PD-01`, `PD-03`, `PD-04`, `PD-05`, `PD-06` / `OBS-32`) e confirmação contratual/técnica do Bunny Stream (**`PF-01`**), além de **`D-03`** e **`D-04`**. A ausência de decisão sobre `D-05` não bloqueia as `Etapas 1–3` (desde que 100% sem vídeo/Bunny/upload/player), mas `D-05` permanece registrada como pendente e nunca é aprovada por omissão.
 
 12. **Moderação Mínima de Lançamento + Notificações Essenciais (`Etapa 1–4`):**
     - **Bloqueio pessoal** entre usuários autenticados (independente de denúncia — `Etapa 1/3`).
@@ -97,9 +97,9 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 | Bloco de Escopo (`03`) | Etapa de Banco (`07`/`08`) | Etapa de Interface/Fluxo | Portões/Decisões Ligadas |
 |---|---|---|---|
-| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, Rate Limit e LGPD** | Etapa 1 | Etapa 1 (política/auth base), Etapas 2–4 (rotas), Etapa 5 (carga `429`) | `D-02` (ADR contexto antes da Etapa 1); `D-01` (superfície Web) |
-| **5, 6, 7, 9. Seguir, Vínculo, Igreja (não-vídeo), Oração, Painel Soberano** | Etapa 1 | Etapa 2 (Next.js) + Etapa 3 (Expo) | `D-02`, `D-04` (contadores `Hub §7` vs métricas/contagens) |
-| **8. Artista — Meu Espaço Artístico (não-vídeo)** | Etapa 1 | Etapa 3 (Expo) + Etapa 2 (Avaliação Soberana) | `D-04` (confirmação do bloqueio de Métricas básicas) |
-| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (escopo já aprovado) + Etapa 4 (vídeos) | `D-05` (para vídeos); `Busca PF-04` (apenas para eventual expansão de catálogo na E3/E4) |
-| **12. Bloqueio, Denúncia e Notificações Essenciais** | Etapa 1 | Etapa 2/3 (vínculo/oração/perfis) + Etapa 4 (vídeos) | `D-03` (roteamento/SLA de moderação), `D-05` (eventos de vídeo) |
-| **11. Vídeos Curtos + Pipeline Bunny Stream** | **Etapa 4** | **Etapa 4** | **`D-05` (`PD-01..06`, `OBS-32`), `PF-01`, `D-03`, `D-04`** |
+| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, Rate Limit e LGPD** | Etapa 1 | Etapa 1 (política/auth base), Etapas 2–4 (rotas), Etapa 5 (carga `429`) | **Portão 0 (pré-E1):** `D-02` (ADR contexto) e `D-01` (superfície Web) |
+| **5, 6, 7, 9. Seguir, Vínculo, Igreja (não-vídeo), Oração, Painel Soberano** | Etapa 1 | Etapa 2 (Next.js) + Etapa 3 (Expo) | **Portão 0 (pré-E1):** `D-02`, `D-04` (contadores `Hub §7` vs métricas/contagens) |
+| **8. Artista — Meu Espaço Artístico (não-vídeo)** | Etapa 1 | Etapa 3 (Expo) + Etapa 2 (Avaliação Soberana) | **Portão 0 (pré-E1):** `D-04` (confirmação do bloqueio de Métricas básicas) |
+| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (escopo já aprovado) + Etapa 4 (vídeos) | **Portão Pré-Mídia:** `D-05` (para vídeos na E4); `Busca PF-04` (apenas para eventual expansão de catálogo na E3/E4) |
+| **12. Bloqueio, Denúncia e Notificações Essenciais** | Etapa 1 | Etapa 2/3 (vínculo/oração/perfis) + Etapa 4 (vídeos) | **Portão 0 (pré-E1):** `D-03` (roteamento/SLA moderação); **Portão Pré-Mídia:** `D-05` (eventos de vídeo) |
+| **11. Vídeos Curtos + Pipeline Bunny Stream** | **Etapa 4** | **Etapa 4** | **Portão Pré-Mídia (pré-E4):** **`D-05` (`PD-01..06`, `OBS-32`) + `PF-01`**, além de `D-03` e `D-04` *(ausência de `D-05` não trava E1–E3 sem vídeo)* |

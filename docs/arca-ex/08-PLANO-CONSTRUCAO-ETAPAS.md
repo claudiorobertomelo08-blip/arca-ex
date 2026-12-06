@@ -6,23 +6,25 @@
 
 ---
 
-## Portão 0 — Decisão e Alinhamento (Pré-Código / Obrigatório — Sem Pré-Seleções)
+## Portão 0 — Decisão e Alinhamento (Pré-Etapa 1 / Obrigatório: `D-01` a `D-04` — Sem Pré-Seleções)
 
-Antes de escrever a primeira linha de migração SQL, Edge Function ou interface:
+Antes de escrever a primeira linha de migração SQL, Edge Function ou interface da **Etapa 1**:
 1. Fundador e auditoria validam o pacote documental corrigido (**Categorias A, B, C, D, E**, Arquitetura `07` e este Plano `08`).
-2. Fundador decide explicitamente todos os itens do **Bloco D1** (nenhuma opção está pré-escolhida):
+2. Fundador decide explicitamente todos os itens obrigatórios do **Portão 0 (`D-01` a `D-04` — Bloco D1)** (nenhuma opção está pré-escolhida):
    - **`D-01` (`Orbital PD-06`):** escolher se a superfície de usuário final/visitante será exclusiva no App Expo (`Opção A`) ou se haverá também interface Web pública complementar em Next.js (`Opção B`).
    - **`D-02` (`OBS-23` / `Governança §9.1`):** aprovar ADR técnica escolhendo entre as alternativas neutras de transporte/validação do contexto institucional em múltiplos vínculos (`Opção A`: parâmetro explícito validado em banco via RLS; `Opção B`: Custom Claims JWT versionados com revogação/refresh; ou `Opção C`: modelo híbrido).
    - **`D-03` (`OBS-27` × `Vídeos Curtos §10`):** definir encaminhamento das denúncias na v1 (`Opção A`: somente fila do proprietário vs `Opção B`: proprietário + autor no caso de vídeos/comentários), além de SLAs, prioridades, urgência e sanções proporcionais. *(Escopo estrito de moderação; não se confunde com `Busca PF-03` — Observador de Uso e Segurança).*
    - **`D-04` (`OBS-25` × `Hub §7` × `Vídeos Curtos §11`):** definir explicitamente os limites separados de: (1) contadores internos soberanos (`Hub §7`), (2) bloqueio de `"Métricas básicas"` no Perfil Artista (`§6`) e métricas de Igreja, e (3) exibição ou ocultação de contagens públicas no feed/perfis (`Vídeos Curtos §11`).
-   - **`D-05` (`GX Vídeos PD-01..06`, `PF-01` + `OBS-32`):** definir fronteira literal `180,0s` (`PD-01`), estratégia de player mobile no Expo (`PD-03`), retenção do original (`PD-04`), tetos anti-abuso/Circuit Breaker (`PD-05`), dono funcional de vídeos `> 3:00` e preenchimento de `Vídeos Curtos §19` (`PD-06`/`OBS-32`), além de confirmar contratualmente e tecnicamente o plano do Bunny Stream (`PF-01`).
-3. Confirmação expressa de que **GX Orbital** (pendente de `PD-01..06`, `PF-01..03` e protótipo), **GX IA EX** (pendente de `PD-01..05`, `PF-01` e `Motores §13.6`) e **Observador de Uso e Segurança (`Busca PF-03`)** permanecem fora da v1 inicial sem autorização expressa. *(A pendência **`Busca PF-04`** sobre composição do Catálogo Interno é específica da Busca na Etapa 3 e expansão na Etapa 4; **não** integra o Portão 0 e **não** bloqueia a fundação).*
+3. Confirmação expressa de que **GX Orbital** (pendente de `PD-01..06`, `PF-01..03` e protótipo), **GX IA EX** (pendente de `PD-01..05`, `PF-01` e `Motores §13.6`) e **Observador de Uso e Segurança (`Busca PF-03`)** permanecem fora da v1 inicial sem autorização expressa.
+4. **Separação explícita de `D-05` + `PF-01` (`Portão Pré-Mídia`, pré-Etapa 4) e `Busca PF-04`:**
+   - **`D-05` (`GX Vídeos PD-01..06`, `OBS-32`) e `PF-01` (Bunny Stream)** pertencem ao **Portão Pré-Mídia**, obrigatório **antes da Etapa 4**. A ausência de decisão sobre `D-05` **não bloqueia as Etapas 1, 2 e 3**, desde que elas permaneçam integralmente sem vídeo, Bunny Stream, upload ou player. Contudo, `D-05` continua formalmente pendente e **jamais é considerada aprovada por ausência de resposta**, mantendo a **Etapa 4 bloqueada** até sua resolução integral + `PF-01` + `D-03`/`D-04`.
+   - A pendência **`Busca PF-04`** sobre composição do Catálogo Interno é específica da Busca na Etapa 3 e expansão na Etapa 4; **não** integra o Portão 0 e **não** bloqueia a fundação.
 
 ---
 
 ## Etapa 1 — Fundação de Banco, Auth e RLS de 14 Elos (Supabase)
 
-- **Pré-requisito de entrada:** Portão 0 fechado (incluindo ADR aprovada para `D-02` e escopo `D-03`/`D-04`).
+- **Pré-requisito de entrada:** Portão 0 fechado com **`D-01` a `D-04`** resolvidos (incluindo ADR aprovada para `D-02` e escopo `D-01`, `D-03`, `D-04`). A ausência de decisão sobre `D-05` / `PF-01` **não** impede a Etapa 1, desde que nenhuma estrutura ou funcionalidade de vídeo seja antecipada.
 - **Escopo exato de migrações (20 tabelas sincronizadas com `07` §7.2 — zero tabelas de vídeo Bunny Stream e zero tabelas B/C/E):**
   - *Bloco 1 (Identidade):* `accounts`, `public_profiles`, `user_blocks`
   - *Bloco 2 (Perfis):* `churches`, `artist_profiles`
@@ -47,7 +49,7 @@ Antes de escrever a primeira linha de migração SQL, Edge Function ou interface
 
 ## Etapa 2 — Painel Administrativo Web (Next.js + 2FA)
 
-- **Pré-requisito de entrada:** 100% dos critérios da Etapa 1 executados e aprovados; definições `D-01`, `D-03` e `D-04` registradas no Portão 0.
+- **Pré-requisito de entrada:** 100% dos critérios da Etapa 1 executados e aprovados; definições `D-01` a `D-04` do Portão 0 aplicadas. *(Não depende de decisão sobre vídeos `D-05`/`PF-01`, mantendo zero vídeo, Bunny Stream, upload ou player).*
 - **Escopo exato:** Construção do painel web em Next.js com duas visões estritamente isoladas:
   1. **Painel Institucional da Igreja:** cadastro/Bio pública da igreja, controle de aceitação de solicitações, aprovação/recusa manual de vínculos (`Plano Básico`), gestão autônoma de funções (`church_roles`), permissões (`church_role_permissions`), ministérios (`church_ministries`) e unidades (`church_units`), publicação de comunicados/fotos não-vídeo (`church_contents`) e caixa de entrada/resposta de Pedidos de Oração (`prayer_responses`) respeitando `visibility_level`.
   2. **Painel Soberano da Gestão Gospel X (com 2FA obrigatório):** verificação institucional de igrejas, fila de avaliação e aprovação manual de **Artista Profissional / Consolidado** (`OBS-10`), fila de denúncias conforme decisão **`D-03`**, remoção auditável (`moderation_actions_audit`) e **contadores operacionais internos soberanos simples** (`Hub §7`: total de usuários, perfis de igreja e vínculos ativos — estritamente internos ao proprietário e separados de Analytics conforme **`D-04`**).
@@ -63,7 +65,7 @@ Antes de escrever a primeira linha de migração SQL, Edge Function ou interface
 
 ## Etapa 3 — Aplicativo Usuário Final & Visitante (React Native / Expo) *(+ eventual Web pública apenas se `D-01 = B`)*
 
-- **Pré-requisito de entrada:** Etapas 1 e 2 aprovadas; decisões `D-01` e `D-04` fechadas. *(Nota sobre Busca `PF-04`: se a composição exata do Catálogo Interno ainda não estiver confirmada até aqui, a busca opera exclusivamente sobre o escopo documental já aprovado para E3 — Igrejas e Artistas públicos).*
+- **Pré-requisito de entrada:** Etapas 1 e 2 aprovadas; decisões `D-01` a `D-04` do Portão 0 aplicadas. *(Não depende de decisão sobre vídeos `D-05`/`PF-01`, desde que permaneça integralmente sem vídeo, Bunny Stream, upload ou player. Nota sobre Busca `PF-04`: se a composição exata do Catálogo Interno ainda não estiver confirmada até aqui, a busca opera exclusivamente sobre o escopo documental já aprovado para E3 — Igrejas e Artistas públicos).*
 - **Escopo exato:** Construção do app nativo em Expo (zero WebView/PWA como app, zero dados financeiros):
   - **Visitante:** busca interna determinística no escopo documental aprovado (`Tudo/Músicas/Pregações/Igrejas`, zero `"Orações"`), leitura de Bio da Igreja e vitrine do Artista; qualquer ação protegida redireciona ao login/cadastro sem gerar registro no banco.
   - **Usuário Autenticado:** identidade pública opcional separada dos dados privados; **Seguir** Igrejas/Artistas; solicitação manual de **Vínculo** via busca interna (zero QR); troca explícita de contexto entre múltiplas igrejas vinculadas conforme ADR **`D-02`**; envio/histórico de **Pedido de Oração** apenas com vínculo ativo; bloqueio pessoal (`user_blocks`) e denúncia (`moderation_reports` para perfis/conteúdos não-vídeo conforme **`D-03`**).
@@ -79,12 +81,13 @@ Antes de escrever a primeira linha de migração SQL, Edge Function ou interface
 
 ---
 
-## Etapa 4 — Mídia Própria (Bunny Stream + Vídeos) *(Estritamente Condicionada a `D-05`, `PF-01`, `D-03` e `D-04`)*
+## Etapa 4 — Mídia Própria (Bunny Stream + Vídeos) *(Estritamente Condicionada ao Portão Pré-Mídia: `D-05` + `PF-01`, além de `D-03` e `D-04`)*
 
-- **Pré-requisito obrigatório de entrada (Portão D pré-mídia):** Etapa 3 aprovada **E** resolução expressa do fundador + validação Bunny Stream cobrindo:
+- **Pré-requisito obrigatório de entrada (Portão Pré-Mídia — antes da Etapa 4):** Etapa 3 aprovada **E** fechamento formal do **Portão Pré-Mídia** pelo fundador + validação Bunny Stream cobrindo:
   - `D-05` completo: `PD-01` (`180,0s`), `PD-03` (player mobile Expo), `PD-04` (retenção original), `PD-05` (tetos anti-abuso e Circuit Breaker ~R$150/mês), `PD-06` + `OBS-32` (dono funcional `> 3:00` e `Vídeos Curtos §19`);
   - `PF-01`: confirmação contratual/técnica do plano Bunny Stream (upload efêmero, webhooks idempotentes, URLs assinadas e zero anúncios automáticos);
   - `D-03` (regra de denúncia de vídeo/comentário) e `D-04` (contagens públicas em vídeos).
+  - *Regra de bloqueio:* Enquanto o Portão Pré-Mídia não for resolvido, a Etapa 4 permanece bloqueada e a pendência `D-05` **não é considerada aprovada por ausência de resposta**.
 - **Escopo exato:**
   - Criação das 4 tabelas de mídia (`videos`, `video_comments`, `video_likes`, `saved_video_refs`);
   - Edge Function de autorização e emissão de upload seguro para Bunny Stream (segredos apenas server-side) com enforcement e rate limiting (`Fase 2D`) dos tetos `PD-05`;
@@ -109,7 +112,7 @@ Antes de escrever a primeira linha de migração SQL, Edge Function ou interface
 - **Critérios de saída para produção controlada:**
   1. **Zero pendências de Categoria D em aberto nos módulos efetivamente liberados nesta v1** (nenhum módulo pode entrar em produção com decisão estrutural pendente dentro do próprio escopo liberado).
   2. **Zero funcionalidades das Categorias B, C ou E implementadas indevidamente** (zero `GX Analytics Engine`, zero `GX IA EX`, zero `GX Orbital` em produção, zero busca externa YouTube/IA, zero `Observador PF-03` sem autorização expressa, zero QR de vínculo, zero cobrança/VAST e zero mídia/vídeo caso `D-05`/`PF-01` não tenha sido liberado).
-  3. **Todas as decisões obrigatórias referentes aos módulos efetivamente liberados na v1 devidamente resolvidas** (`Portão 0` completo + `D-05`/`PF-01` caso a Etapa 4 integre a entrega; mantendo isoladas e formalmente documentadas fora da v1 inicial as pendências exclusivas de fases futuras: `GX Orbital`, `GX IA EX`, busca externa YouTube/IA, `Observador PF-03` e eventual ampliação futura além de `PF-04`).
+  3. **Todas as decisões obrigatórias referentes aos módulos efetivamente liberados na v1 devidamente resolvidas** (`Portão 0` completo com `D-01` a `D-04` + `Portão Pré-Mídia` com `D-05`/`PF-01` caso a Etapa 4 integre a entrega; mantendo `D-05`/`PF-01` formalmente registradas como pendentes e não-aprovadas caso a entrega ocorra sem vídeo após E1–E3, além de manter isoladas e documentadas fora da v1 inicial as pendências de fases futuras: `GX Orbital`, `GX IA EX`, busca externa YouTube/IA, `Observador PF-03` e eventual ampliação futura além de `PF-04`).
   4. **Evidência objetiva de 100% dos testes obrigatórios executados e aprovados** (matriz completa de RLS em linhas + proteção de colunas sensíveis, cadeia canônica de 14 elos resolvendo `auth.uid()` exclusivamente no servidor, testes de carga `429` da Fase 3 de Rate Limiting, fluxos LGPD `OBS-24` e verificação negativa B/C/E).
   5. Termos jurídicos mínimos de LGPD (`OBS-24`) e responsabilidade de mídia validados pelo fundador.
 

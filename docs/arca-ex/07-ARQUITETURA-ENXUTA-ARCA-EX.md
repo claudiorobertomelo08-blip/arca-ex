@@ -1,6 +1,6 @@
 # 7. Arquitetura Enxuta da Arca EX (Exclusiva para Categoria A + Portões D Explicitados)
 
-Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A**, eliminando simuladores, motores especulativos, cobranças, analytics bloqueados e integrações de IA não autorizadas, e isolando explicitamente o que depende das decisões **D-01 a D-05** e **PF-01** antes de construção ou ativação.
+Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A**, eliminando simuladores, motores especulativos, cobranças, analytics bloqueados e integrações de IA não autorizadas, e isolando explicitamente o que depende do **Portão 0 (`D-01` a `D-04`, pré-Etapa 1)** e do **Portão Pré-Mídia (`D-05` e `PF-01`, além de `D-03` e `D-04`, pré-Etapa 4)**.
 
 > **Aviso de fase:** Este documento especifica a arquitetura-alvo da reconstrução. **Nenhuma tabela SQL, função RLS, Edge Function ou tela foi implementada nesta etapa documental.**
 
@@ -59,7 +59,7 @@ Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A
 
 **Regra absoluta de escopo:** Nenhuma tabela de Categorias **B, C ou E** (assinaturas, planos pagos ativos, split/escrow, `processed_webhooks`, Booster créditos, painéis/snapshots do `GX Analytics`, histórico de chat IA, Rádio Online, `artist_collaborations` ou `member_profiles`) deve existir nesta arquitetura.
 
-As **24 tabelas** do modelo v1 dividem-se rigorosamente em **20 tabelas estruturais na Etapa 1** (após Portão 0) e **4 tabelas de mídia na Etapa 4** (estritamente bloqueadas até `D-05` e `PF-01`):
+As **24 tabelas** do modelo v1 dividem-se rigorosamente em **20 tabelas estruturais na Etapa 1** (após Portão 0 com `D-01` a `D-04` resolvidos, 100% sem vídeo) e **4 tabelas de mídia na Etapa 4** (estritamente bloqueadas até o **Portão Pré-Mídia**: `D-05` + `PF-01`, além de `D-03` e `D-04`):
 
 | # | Tabela | Bloco | Finalidade | Requisito Aprovado / Origem Notion | Etapa de Criação | Dependências | Situação (Liberada vs Decisão) |
 |---|---|---|---|---|---|---|---|
@@ -79,14 +79,14 @@ As **24 tabelas** do modelo v1 dividem-se rigorosamente em **20 tabelas estrutur
 | 14 | `prayer_responses` | 4. Conteúdo/Oração | Respostas e acompanhamento auditável dos pedidos de oração dentro do escopo autorizado | Req. 13 (`Governança §4–6`) | **Etapa 1** | `prayer_requests`, `accounts` | **Liberada pós-Portão 0** |
 | 15 | `church_contents` | 4. Conteúdo/Oração | Comunicados, avisos, textos e galerias de fotos da igreja (conteúdo **não-vídeo** nas Etapas 2–3) | Req. 14 (`Perfil Igreja §3`) | **Etapa 1** | `churches`, `church_units`, `church_ministries`, `accounts` | **Liberada pós-Portão 0 para não-vídeo** *(vídeo próprio da igreja aguarda Etapa 4 pós-`D-05`)* |
 | 16 | `artist_portfolio_items` | 4. Conteúdo/Oração | Portfólio não-vídeo do *Meu Espaço Artístico* (fotos, releases, links externos, ficha de músicas sem streaming Bunny) | Req. 15 (`Perfil Artista §6`, `OBS-40`) | **Etapa 1** | `artist_profiles` | **Liberada pós-Portão 0 para não-vídeo** *(vídeos hospedados no Bunny aguardam Etapa 4 pós-`D-05`)* |
-| 17 | `moderation_reports` | 5. Moderação/Auditoria | Registro de denúncias (`profile`, `church_content` nas E2–3; `video`, `comment` somente na E4) | Req. 22 (`Governança §11`, `OBS-27`, `Vídeos Curtos §10`) | **Etapa 1** | `accounts` | **Depende de `D-03`** (roteamento só proprietário vs +autor, SLA e sanções); alvos de vídeo dependem de **`D-05`** |
-| 18 | `moderation_actions_audit` | 5. Moderação/Auditoria | Registro append-only de decisões e intervenções de moderação humana | Req. 22 (`Governança §11`, `OBS-27`, `Vídeos Curtos §10.3`) | **Etapa 1** | `moderation_reports`, `accounts` | **Depende de `D-03`** para catálogo definitivo de sanções |
+| 17 | `moderation_reports` | 5. Moderação/Auditoria | Registro de denúncias (`profile`, `church_content` nas E2–3; `video`, `comment` somente na E4) | Req. 22 (`Governança §11`, `OBS-27`, `Vídeos Curtos §10`) | **Etapa 1** | `accounts` | **Depende de `D-03` (Portão 0)** (roteamento só proprietário vs +autor, SLA e sanções); alvos de vídeo dependem do **Portão Pré-Mídia (`D-05` + `PF-01`)** |
+| 18 | `moderation_actions_audit` | 5. Moderação/Auditoria | Registro append-only de decisões e intervenções de moderação humana | Req. 22 (`Governança §11`, `OBS-27`, `Vídeos Curtos §10.3`) | **Etapa 1** | `moderation_reports`, `accounts` | **Depende de `D-03` (Portão 0)** para catálogo definitivo de sanções |
 | 19 | `security_audit_logs` | 5. Moderação/Auditoria | Trilha append-only de auth/recuperação (`OBS-38`), vínculos, cargos, oração e aprovações (zero segredos/PII em excesso) | Req. 3, 8, 10, 16 (`OBS-38`, `Governança §4–9`) | **Etapa 1** | `accounts` | **Liberada pós-Portão 0** |
-| 20 | `essential_notifications` | 5. Moderação/Auditoria | Fila idempotente (`event_key` único) para eventos essenciais com preferência/opt-out | Req. 23 (`Vínculo §10`, `Motores §12.1`) | **Etapa 1** | `accounts` | **Liberada para vínculo/oração (E2–3); eventos de vídeo dependem de `D-05` (E4)** |
-| 21 | `videos` | 6. Mídia Própria (`D-05`) | Metadados de Vídeos Curtos (`≤ 3:00`) e vídeos `> 3:00` vinculados ao Bunny Stream (sempre públicos quando publicados) | Req. 6, 19, 20 (`Vídeos Curtos`, `GX Vídeos`, `OBS-07`, `OBS-22`) | **Etapa 4** | `accounts`, `churches`, `artist_profiles`, Bunny Stream | **BLOQUEADA — Depende de `D-05` (`PD-01, 03, 04, 05, 06`, `OBS-32`) + `PF-01`** |
-| 22 | `video_comments` | 6. Mídia Própria (`D-05`) | Comentários públicos em vídeos publicados | Req. 19 (`Vídeos Curtos §8–10`) | **Etapa 4** | `videos`, `accounts`, `user_blocks` | **BLOQUEADA — Depende de `D-05`, `D-03` e `PF-01`** |
-| 23 | `video_likes` | 6. Mídia Própria (`D-05`) | Curtidas autenticadas em vídeos publicados (unicidade por usuário) | Req. 19 (`Vídeos Curtos §8, §11`) | **Etapa 4** | `videos`, `accounts` | **BLOQUEADA — Depende de `D-05` + `PF-01`; exibição de contagem depende de `D-04`** |
-| 24 | `saved_video_refs` | 6. Mídia Própria (`D-05`) | Referência/atalho salvo pelo usuário (sem duplicar mídia nem download offline) | Req. 19 (`Vídeos Curtos §12.1`) | **Etapa 4** | `videos`, `accounts` | **BLOQUEADA — Depende de `D-05` + `PF-01`** |
+| 20 | `essential_notifications` | 5. Moderação/Auditoria | Fila idempotente (`event_key` único) para eventos essenciais com preferência/opt-out | Req. 23 (`Vínculo §10`, `Motores §12.1`) | **Etapa 1** | `accounts` | **Liberada para vínculo/oração (E2–3); eventos de vídeo dependem do Portão Pré-Mídia (`D-05` na E4)** |
+| 21 | `videos` | 6. Mídia Própria (`D-05`) | Metadados de Vídeos Curtos (`≤ 3:00`) e vídeos `> 3:00` vinculados ao Bunny Stream (sempre públicos quando publicados) | Req. 6, 19, 20 (`Vídeos Curtos`, `GX Vídeos`, `OBS-07`, `OBS-22`) | **Etapa 4** | `accounts`, `churches`, `artist_profiles`, Bunny Stream | **BLOQUEADA até Portão Pré-Mídia — Depende de `D-05` (`PD-01, 03, 04, 05, 06`, `OBS-32`) + `PF-01`** |
+| 22 | `video_comments` | 6. Mídia Própria (`D-05`) | Comentários públicos em vídeos publicados | Req. 19 (`Vídeos Curtos §8–10`) | **Etapa 4** | `videos`, `accounts`, `user_blocks` | **BLOQUEADA até Portão Pré-Mídia — Depende de `D-05`, `PF-01` e `D-03`** |
+| 23 | `video_likes` | 6. Mídia Própria (`D-05`) | Curtidas autenticadas em vídeos publicados (unicidade por usuário) | Req. 19 (`Vídeos Curtos §8, §11`) | **Etapa 4** | `videos`, `accounts` | **BLOQUEADA até Portão Pré-Mídia — Depende de `D-05` + `PF-01`; exibição de contagem depende de `D-04`** |
+| 24 | `saved_video_refs` | 6. Mídia Própria (`D-05`) | Referência/atalho salvo pelo usuário (sem duplicar mídia nem download offline) | Req. 19 (`Vídeos Curtos §12.1`) | **Etapa 4** | `videos`, `accounts` | **BLOQUEADA até Portão Pré-Mídia — Depende de `D-05` + `PF-01`** |
 
 ---
 
@@ -150,15 +150,15 @@ authorize_14_links(
 
 ---
 
-## 7.4 Separação Estrita entre Vídeos e Fundação Inicial (`D-05` + `PF-01`)
+## 7.4 Separação Estrita entre Vídeos e Fundação Inicial (Portão Pré-Mídia: `D-05` + `PF-01`)
 
 Para impedir acoplamento indevido ou ativação prematura de mídia, a arquitetura separa três camadas distintas:
 
-1. **Camada A — Fundação Inicial sem Vídeos (Etapas 1 a 3):**
+1. **Camada A — Fundação Inicial sem Vídeos (Etapas 1 a 3 — pós-Portão 0 `D-01` a `D-04`):**
    - Identidade única, perfis públicos/privados, seguir, vínculos manuais, cadeia de 14 elos, pedidos de oração, comunicados/fotos de igreja (`church_contents`), vitrine/portfólio não-vídeo do artista (`artist_portfolio_items`), busca determinística de perfis/textos, bloqueio pessoal e fila idempotente de notificações de vínculo/oração.
-   - **Zero** endpoint de upload Bunny Stream, **zero** player HLS/9:16 e **zero** tabela de streaming criada ou exposta.
-2. **Camada B — Construção Estritamente Dependente de Decisões do Fundador (`D-05` + `D-03` + `D-04`):**
-   - Criação do schema de mídia (`videos`, `video_comments`, `video_likes`, `saved_video_refs`) na **Etapa 4** somente após o fundador decidir:
+   - **Zero** endpoint de upload Bunny Stream, **zero** player HLS/9:16 e **zero** tabela de streaming criada ou exposta. **A ausência de decisão sobre `D-05` / `PF-01` não bloqueia as Etapas 1, 2 e 3**, desde que nenhuma estrutura ou funcionalidade de vídeo seja antecipada.
+2. **Camada B — Construção Estritamente Dependente do Portão Pré-Mídia (`D-05` + `D-03` + `D-04`):**
+   - Criação do schema de mídia (`videos`, `video_comments`, `video_likes`, `saved_video_refs`) somente na **Etapa 4**, após o fechamento do **Portão Pré-Mídia** pelo fundador decidindo:
      - `PD-01`: tratamento exato de frações acima de `180,0s`;
      - `PD-03`: tecnologia/estratégia de player mobile no Expo;
      - `PD-04`: política de retenção ou expurgo do arquivo original;
@@ -166,10 +166,10 @@ Para impedir acoplamento indevido ou ativação prematura de mídia, a arquitetu
      - `PD-06` + `OBS-32`: dono funcional de vídeos `> 3:00` e fechamento de `Vídeos Curtos §19`;
      - `D-03`: encaminhamento final de denúncias de vídeo/comentário (proprietário-only vs proprietário + autor);
      - `D-04`: política sobre contagens públicas em vídeos.
-3. **Camada C — Ativação Operacional Dependente do Bunny Stream (`PF-01`):**
+3. **Camada C — Ativação Operacional Dependente do Bunny Stream (`PF-01` no Portão Pré-Mídia):**
    - Integração Edge Function ↔ Bunny Stream (tokens efêmeros server-side, validação de assinatura e idempotência de webhooks, URLs assinadas e confirmação contratual explícita de ausência de anúncios automáticos no plano contratado).
 
-> **Regra de trava:** O fato de `Vídeos Curtos` possuir requisitos conceituais classificados na Categoria A **não autoriza** implementar nem ativar upload, processamento, reprodução ou publicação de vídeos antes da resolução integral de `D-05`, `D-03`, `D-04` e `PF-01`.
+> **Regra de trava e não-aprovação tácita:** O fato de `Vídeos Curtos` possuir requisitos conceituais classificados na Categoria A **não autoriza** antecipar, implementar nem ativar upload, processamento, reprodução ou publicação de vídeos antes da resolução integral de `D-05` e confirmação de `PF-01` no **Portão Pré-Mídia** (além de `D-03` e `D-04`). Enquanto não houver decisão expressa, **`D-05` permanece registrada como pendente e nunca é considerada aprovada por ausência de resposta**.
 
 ---
 
