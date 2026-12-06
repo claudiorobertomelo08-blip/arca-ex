@@ -165,4 +165,14 @@ Confirma-se que também nesta rodada:
 - `docs/arca-ex/08-PLANO-CONSTRUCAO-ETAPAS.md`
 - `docs/arca-ex/09-CONSOLIDACAO-REVISAO-CHATGPT-R1.md`
 
+---
+
+## 9.8 Consolidação Posterior — Decisões do Portão 0 Aprovadas pelo Fundador (`06/12/2026`)
+
+Após o encerramento da Rodada 3 (`3ffb66d`), o fundador aprovou expressamente as decisões **`D-01` (Alternativa A)**, **`D-02` (Alternativa A)**, **`D-03` (Alternativa B + política operacional)** e **`D-04`**. As seções `9.1` a `9.7` acima permanecem preservadas como histórico fiel das auditorias #1, #2 e #3; a consolidação vigente do Portão 0 encontra-se formalizada em:
+- [`10-CONSOLIDACAO-PORTAO-0.md`](./10-CONSOLIDACAO-PORTAO-0.md)
+- [`ADR-001`](./adrs/ADR-001-D01-superficie-usuario-final.md) · [`ADR-002`](./adrs/ADR-002-D02-troca-contexto-institucional-rls.md) · [`ADR-003`](./adrs/ADR-003-D03-moderacao-denuncias-v1.md) · [`ADR-004`](./adrs/ADR-004-D04-contagens-e-metricas-v1.md)
+
+*(Mantendo `D-05` e `PF-01` pendentes no **Portão Pré-Mídia**, `Busca PF-03` fora da V1, zero código implementado e Etapa 1 ainda não iniciada).*
+
 

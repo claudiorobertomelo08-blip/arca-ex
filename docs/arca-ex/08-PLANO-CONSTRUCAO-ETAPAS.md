@@ -2,29 +2,42 @@
 
 **Regra de Ouro:** A execução técnica só começa **após o fechamento formal do Portão 0** pelo fundador e auditoria documental correspondente. Cada etapa só avança para a seguinte após satisfazer 100% dos seus critérios de verificação especificados.
 
-> **Estado real do plano neste momento:** **NENHUMA etapa foi iniciada, nenhuma migração SQL foi criada e nenhum teste foi implementado ou executado.** Todos os critérios abaixo representam **especificação planejada**, e não evidência de execução.
+> **Estado real do plano neste momento:** **Portão 0 consolidado documentalmente (decisões `D-01` a `D-04` aprovadas pelo fundador — [`ADR-001` a `ADR-004`](./adrs/ADR-001-D01-superficie-usuario-final.md)).** Contudo, **NENHUMA etapa foi iniciada, nenhuma migração SQL foi criada e nenhum teste foi implementado ou executado.** Esta consolidação aguarda auditoria independente do ChatGPT e validação final do fundador antes de autorizar a **Etapa 1**.
 
 ---
 
-## Portão 0 — Decisão e Alinhamento (Pré-Etapa 1 / Obrigatório: `D-01` a `D-04` — Sem Pré-Seleções)
+## Portão 0 — Decisão e Alinhamento (Pré-Etapa 1: `D-01` a `D-04` — **CONSOLIDADO DOCUMENTALMENTE**)
 
-Antes de escrever a primeira linha de migração SQL, Edge Function ou interface da **Etapa 1**:
-1. Fundador e auditoria validam o pacote documental corrigido (**Categorias A, B, C, D, E**, Arquitetura `07` e este Plano `08`).
-2. Fundador decide explicitamente todos os itens obrigatórios do **Portão 0 (`D-01` a `D-04` — Bloco D1)** (nenhuma opção está pré-escolhida):
-   - **`D-01` (`Orbital PD-06`):** escolher se a superfície de usuário final/visitante será exclusiva no App Expo (`Opção A`) ou se haverá também interface Web pública complementar em Next.js (`Opção B`).
-   - **`D-02` (`OBS-23` / `Governança §9.1`):** aprovar ADR técnica escolhendo entre as alternativas neutras de transporte/validação do contexto institucional em múltiplos vínculos (`Opção A`: parâmetro explícito validado em banco via RLS; `Opção B`: Custom Claims JWT versionados com revogação/refresh; ou `Opção C`: modelo híbrido).
-   - **`D-03` (`OBS-27` × `Vídeos Curtos §10`):** definir encaminhamento das denúncias na v1 (`Opção A`: somente fila do proprietário vs `Opção B`: proprietário + autor no caso de vídeos/comentários), além de SLAs, prioridades, urgência e sanções proporcionais. *(Escopo estrito de moderação; não se confunde com `Busca PF-03` — Observador de Uso e Segurança).*
-   - **`D-04` (`OBS-25` × `Hub §7` × `Vídeos Curtos §11`):** definir explicitamente os limites separados de: (1) contadores internos soberanos (`Hub §7`), (2) bloqueio de `"Métricas básicas"` no Perfil Artista (`§6`) e métricas de Igreja, e (3) exibição ou ocultação de contagens públicas no feed/perfis (`Vídeos Curtos §11`).
-3. Confirmação expressa de que **GX Orbital** (pendente de `PD-01..06`, `PF-01..03` e protótipo), **GX IA EX** (pendente de `PD-01..05`, `PF-01` e `Motores §13.6`) e **Observador de Uso e Segurança (`Busca PF-03`)** permanecem fora da v1 inicial sem autorização expressa.
-4. **Separação explícita de `D-05` + `PF-01` (`Portão Pré-Mídia`, pré-Etapa 4) e `Busca PF-04`:**
-   - **`D-05` (`GX Vídeos PD-01..06`, `OBS-32`) e `PF-01` (Bunny Stream)** pertencem ao **Portão Pré-Mídia**, obrigatório **antes da Etapa 4**. A ausência de decisão sobre `D-05` **não bloqueia as Etapas 1, 2 e 3**, desde que elas permaneçam integralmente sem vídeo, Bunny Stream, upload ou player. Contudo, `D-05` continua formalmente pendente e **jamais é considerada aprovada por ausência de resposta**, mantendo a **Etapa 4 bloqueada** até sua resolução integral + `PF-01` + `D-03`/`D-04`.
-   - A pendência **`Busca PF-04`** sobre composição do Catálogo Interno é específica da Busca na Etapa 3 e expansão na Etapa 4; **não** integra o Portão 0 e **não** bloqueia a fundação.
+As decisões obrigatórias do **Portão 0 (`D-01` a `D-04`)** foram expressamente aprovadas pelo fundador em 06/12/2026:
+1. **`D-01` — Superfície do usuário final ([`ADR-001`](./adrs/ADR-001-D01-superficie-usuario-final.md)) — Aprovada Alternativa A:**
+   - Usuários finais e visitantes utilizarão **exclusivamente o aplicativo Expo (Android/iOS)**;
+   - Painéis administrativos permanecem em **Next.js**;
+   - **Não haverá interface pública Web para usuários finais na V1.**
+2. **`D-02` — Troca de contexto entre igrejas ([`ADR-002`](./adrs/ADR-002-D02-troca-contexto-institucional-rls.md)) — Aprovada Alternativa A:**
+   - O contexto institucional será validado **em tempo real no PostgreSQL/RLS**;
+   - Cada operação protegida verifica a validade atual do vínculo e do contexto selecionado;
+   - Revogações impedem novas operações protegidas imediatamente, sem depender da validade de claims antigos de JWT.
+3. **`D-03` — Moderação e denúncias ([`ADR-003`](./adrs/ADR-003-D03-moderacao-denuncias-v1.md)) — Aprovada Alternativa B + Política Operacional:**
+   - Administração central recebe e controla todas as denúncias; em vídeos/comentários (E4), autor pode ser notificado e participar apenas para esclarecimentos/correções (sem decidir sozinho, apagar ou encerrar); identidade do denunciante oculta; denúncia isolada não remove conteúdo automaticamente;
+   - Prioridades e **metas iniciais para primeira análise** *(explicitamente **metas operacionais, não garantias de atendimento ininterrupto**)*: Crítica (`até 2h`), Alta (`até 24h`), Normal (`até 3 dias úteis`), Baixa (`até 5 dias úteis`);
+   - 6 sanções proporcionais (orientação/advertência, solicitação de correção, remoção/ocultação, restrição temporária de publicação/comentários, suspensão temporária da conta, suspensão definitiva em casos graves/reincidência) + medidas preventivas imediatas em situações graves;
+   - Acompanhamento auditável: `Recebida` → `Em análise` → `Aguardando esclarecimentos` → `Decisão tomada` → `Encerrada`;
+   - **Exclusão expressa:** `Observador de Uso e Segurança (Busca PF-03)` permanece **fora da V1** sem autorização específica.
+4. **`D-04` — Contagens e métricas ([`ADR-004`](./adrs/ADR-004-D04-contagens-e-metricas-v1.md)) — Decisão Aprovada:**
+   - Liberar **somente contadores operacionais internos e limitados para o proprietário** (totais de usuários, igrejas e vínculos ativos);
+   - Manter **bloqueadas as métricas de igreja e artista na V1**;
+   - Manter **analytics avançado (`GX Analytics Engine`) fora da V1**;
+   - **Ocultar todas as contagens públicas na V1** (curtidas, visualizações, seguidores e demais números de engajamento).
+5. **Pendências mantidas isoladas (não aprovadas por omissão):**
+   - **`D-05` + `PF-01` (`Portão Pré-Mídia`, pré-Etapa 4):** permanecem **pendentes**. A ausência de decisão sobre `D-05` não bloqueia as Etapas 1, 2 e 3 (100% sem vídeo, Bunny Stream, upload ou player), mas mantém a Etapa 4 bloqueada e `D-05` nunca aprovada por ausência de resposta;
+   - **`Busca PF-04`:** específica da Busca (Etapa 3/Etapa 4); não bloqueia Etapas 1–2;
+   - **`GX Orbital`, `GX IA EX`, `Observador PF-03`, Busca externa YouTube/IA:** estritamente fora da V1.
 
 ---
 
 ## Etapa 1 — Fundação de Banco, Auth e RLS de 14 Elos (Supabase)
 
-- **Pré-requisito de entrada:** Portão 0 fechado com **`D-01` a `D-04`** resolvidos (incluindo ADR aprovada para `D-02` e escopo `D-01`, `D-03`, `D-04`). A ausência de decisão sobre `D-05` / `PF-01` **não** impede a Etapa 1, desde que nenhuma estrutura ou funcionalidade de vídeo seja antecipada.
+- **Pré-requisito de entrada:** Auditoria independente do ChatGPT sobre esta consolidação do Portão 0 + autorização formal do fundador para iniciar a Etapa 1 (com `D-01` a `D-04` consolidados em `ADR-001` a `ADR-004`). A ausência de decisão sobre `D-05` / `PF-01` **não** impede a Etapa 1, desde que nenhuma estrutura ou funcionalidade de vídeo seja antecipada.
 - **Escopo exato de migrações (20 tabelas sincronizadas com `07` §7.2 — zero tabelas de vídeo Bunny Stream e zero tabelas B/C/E):**
   - *Bloco 1 (Identidade):* `accounts`, `public_profiles`, `user_blocks`
   - *Bloco 2 (Perfis):* `churches`, `artist_profiles`
@@ -33,72 +46,73 @@ Antes de escrever a primeira linha de migração SQL, Edge Function ou interface
   - *Bloco 5 (Moderação base, Auditoria e Notificações):* `moderation_reports` *(restrito inicialmente a alvos não-vídeo até E4)*, `moderation_actions_audit`, `security_audit_logs`, `essential_notifications` *(apenas eventos de vínculo/oração até E4)*
 - **Auth, Governança, Proteção de Campos e Rate Limiting nesta etapa:**
   - Configuração limpa do Supabase Auth (E-mail verificado + Google OAuth convergindo via `auth.identities` em único `Usuário Final` 1:1 com `accounts.person_ref`) e fluxo de recuperação segura (`OBS-38`, sem senha paralela para conta Google).
-  - Implementação da função `authorize_14_links(...)` (resolvendo conta exclusivamente via `auth.uid()`, nunca por ID fornecido pelo cliente), políticas RLS (*default deny* por linha) e privilégios de coluna/`views`/projeções explícitas cobrindo **todos os 14 elos na ordem exata de `Governança §3`**.
+  - Implementação da função `authorize_14_links(...)` (resolvendo conta exclusivamente via `auth.uid()`, validando `p_context_church_id` **em tempo real no PostgreSQL/RLS** conforme `ADR-002` — `D-02` Alt. A), políticas RLS (*default deny* por linha) e privilégios de coluna/`views`/projeções explícitas cobrindo **todos os 14 elos na ordem exata de `Governança §3`**.
+  - Estruturação das tabelas `moderation_reports` e `moderation_actions_audit` com os 5 estados (`Recebida`, `Em análise`, `Aguardando esclarecimentos`, `Decisão tomada`, `Encerrada`), 4 prioridades, 6 sanções + medidas preventivas, proteção contra exclusão/decisão unilateral pelo denunciado e sigilo do denunciante (`ADR-003`).
   - Segregação de `capability/audience` Web Admin vs Mobile (`403 Forbidden`) na camada de Edge Middleware/Functions.
   - **Rate Limiting (`Governança §9.3` — Fase 1 e 2A):** definição arquitetural da política de limites por classe de rota + **ativação efetiva** do rate limit em Auth (login/verificação/recuperação) e borda base das Edge Functions.
 - **Critérios de verificação especificados (todos com status `Implementado: Não | Executado: Não`):**
-  1. *Cadeia completa dos 14 elos:* suíte de testes unitários/RLS SQL cobrindo individualmente cada elo de `1. Pessoa` a `14. Período` (incluindo obtenção de conta exclusivamente via `auth.uid()`, expiração de `valid_until`, `revoked_at`, isolamento por `ministry_id`, `unit_id`, `scope_type`, `context_type` e combinação RLS + projeção/privilégios de coluna em `Dados acessíveis`).
-  2. *Isolamento entre igrejas e múltiplos vínculos:* usuário com vínculo `active` nas Igrejas A e B nunca lê/edita dados ou pedidos da Igreja B enquanto opera no contexto da Igreja A, e vice-versa; troca/revogação de vínculo reflete imediatamente conforme ADR `D-02`.
+  1. *Cadeia completa dos 14 elos:* suíte de testes unitários/RLS SQL cobrindo individualmente cada elo de `1. Pessoa` a `14. Período` (incluindo obtenção de conta exclusivamente via `auth.uid()`, validação em tempo real de `p_context_church_id` via `ADR-002`, expiração de `valid_until`, `revoked_at`, isolamento por `ministry_id`, `unit_id`, `scope_type`, `context_type` e combinação RLS + projeção/privilégios de coluna em `Dados acessíveis`).
+  2. *Isolamento entre igrejas e efeito imediato de revogações (`ADR-002`):* usuário com vínculo `active` nas Igrejas A e B nunca lê/edita dados ou pedidos da Igreja B enquanto opera no contexto da Igreja A, e vice-versa; revogar vínculo, cargo ou permissão impede imediatamente novas operações protegidas **mesmo quando o cliente ainda apresenta JWT antigo não expirado**.
   3. *Bloqueio sem vínculo ativo:* usuário sem vínculo ou com vínculo `pending/rejected/ended/removed/blocked` recebe erro server-side ao tentar enviar Pedido de Oração ou mensagem institucional, sem criar vínculo nem pedido residual.
-  4. *Trava de autopromoção do Artista (`OBS-10`):* chamada direta REST/RPC autenticada como artista tentando alterar `operational_tier` para `profissional_consolidado` ou `verification_status` para `approved` é bloqueada pelo RLS.
-  5. *Segregação Web vs Mobile (`Governança §8`):* token com capability `mobile` recebe `403 Forbidden` em rotas administrativas/soberanas/financeiras; recuperação de conta Google não cria credencial de senha local nem transfere cargo.
-  6. *Proteção de dados privados e auditoria limpa:* privilégios de coluna/`views`/projeções + RLS garantem que consultas públicas ou por vínculo nunca retornam e-mail/telefone privados de `accounts`/`auth.users`; registros em `security_audit_logs` nunca gravam senhas, tokens, hashes secretos ou PII desnecessário.
-  7. *Verificação negativa de ausência:* conferência do schema confirma zero tabelas/rotas de Cat. B, C ou E, zero `@google/genai`/IA, zero `GX Analytics` exposto, zero `videos`/Bunny Stream ativados e zero fluxo de vínculo por QR Code.
+  4. *Trava de autopromoção e integridade de moderação (`OBS-10`, `ADR-003`):* chamada direta REST/RPC autenticada como artista tentando alterar `operational_tier` ou `verification_status` é bloqueada pelo RLS; autor denunciado não consegue decidir, apagar nem encerrar denúncia nem ler identidade do denunciante; denúncia isolada não dispara remoção automática.
+  5. *Segregação Web vs Mobile (`Governança §8`, `ADR-001`):* token com capability `mobile` recebe `403 Forbidden` em rotas administrativas/soberanas/financeiras; recuperação de conta Google não cria credencial de senha local nem transfere cargo.
+  6. *Proteção de dados privados, auditoria limpa e zero contagens públicas (`ADR-004`):* privilégios de coluna/`views`/projeções + RLS garantem que consultas públicas ou por vínculo nunca retornam e-mail/telefone privados de `accounts`/`auth.users` nem totais agregados públicos de seguidores; registros em `security_audit_logs` nunca gravam senhas, tokens, hashes secretos ou PII desnecessário.
+  7. *Verificação negativa de ausência:* conferência do schema confirma zero tabelas/rotas de Cat. B, C ou E, zero `@google/genai`/IA, zero `GX Analytics`/métricas de perfil, zero `Observador PF-03`, zero `videos`/Bunny Stream ativados e zero fluxo de vínculo por QR Code.
 
 ---
 
 ## Etapa 2 — Painel Administrativo Web (Next.js + 2FA)
 
-- **Pré-requisito de entrada:** 100% dos critérios da Etapa 1 executados e aprovados; definições `D-01` a `D-04` do Portão 0 aplicadas. *(Não depende de decisão sobre vídeos `D-05`/`PF-01`, mantendo zero vídeo, Bunny Stream, upload ou player).*
+- **Pré-requisito de entrada:** 100% dos critérios da Etapa 1 executados e aprovados, aplicando `ADR-001` a `ADR-004`. *(Não depende de decisão sobre vídeos `D-05`/`PF-01`, mantendo zero vídeo, Bunny Stream, upload ou player).*
 - **Escopo exato:** Construção do painel web em Next.js com duas visões estritamente isoladas:
-  1. **Painel Institucional da Igreja:** cadastro/Bio pública da igreja, controle de aceitação de solicitações, aprovação/recusa manual de vínculos (`Plano Básico`), gestão autônoma de funções (`church_roles`), permissões (`church_role_permissions`), ministérios (`church_ministries`) e unidades (`church_units`), publicação de comunicados/fotos não-vídeo (`church_contents`) e caixa de entrada/resposta de Pedidos de Oração (`prayer_responses`) respeitando `visibility_level`.
-  2. **Painel Soberano da Gestão Gospel X (com 2FA obrigatório):** verificação institucional de igrejas, fila de avaliação e aprovação manual de **Artista Profissional / Consolidado** (`OBS-10`), fila de denúncias conforme decisão **`D-03`**, remoção auditável (`moderation_actions_audit`) e **contadores operacionais internos soberanos simples** (`Hub §7`: total de usuários, perfis de igreja e vínculos ativos — estritamente internos ao proprietário e separados de Analytics conforme **`D-04`**).
+  1. **Painel Institucional da Igreja:** cadastro/Bio pública da igreja, controle de aceitação de solicitações, aprovação/recusa manual de vínculos (`Plano Básico`), gestão autônoma de funções (`church_roles`), permissões (`church_role_permissions`), ministérios (`church_ministries`) e unidades (`church_units`), publicação de comunicados/fotos não-vídeo (`church_contents`) e caixa de entrada/resposta de Pedidos de Oração (`prayer_responses`) respeitando `visibility_level` — **sem métricas de igreja (`D-04`)**.
+  2. **Painel Soberano da Gestão Gospel X (com 2FA obrigatório):** verificação institucional de igrejas, fila de avaliação e aprovação manual de **Artista Profissional / Consolidado** (`OBS-10`), fila central de denúncias conforme **`ADR-003` (`D-03`)** (5 estados, prioridades/metas operacionais explícitas de `2h/24h/3du/5du` sem promessa de atendimento ininterrupto, 6 sanções proporcionais + medidas preventivas graves e auditoria imutável em `moderation_actions_audit`), e **exclusivamente contadores operacionais internos limitados do proprietário** conforme **`ADR-004` (`D-04`)** (`totais de usuários`, `igrejas` e `vínculos ativos`).
   3. **Rate Limiting (`Fase 2B`):** aplicação da política de rate limit nos endpoints/Server Actions/Route Handlers administrativos do painel Web.
 - **Critérios de verificação especificados:**
   1. Nenhuma mutação administrativa funciona sem validação server-side + RLS + 2FA no painel soberano.
   2. Token `mobile` tentando acessar endpoints/API routes do Next.js Admin recebe `403 Forbidden`.
   3. Líder de ministério/departamento restrito não lê pedidos marcados `pastoral_only` nem registros de outro ministério/unidade ou de outra igreja.
-  4. Aprovações de vínculo, alterações de cargo/permissão, verificações de igreja, aprovações de artista e intervenções de moderação gravam auditoria sem vazar tokens/PII em claro.
-  5. Painel não exibe métricas de perfil (`GX Analytics §17`), módulo financeiro/gateway/split, Rádio Online, IA ou gestão de vídeos (enquanto Etapa 4 não for liberada).
+  4. Aprovações de vínculo, alterações de cargo/permissão, verificações de igreja, aprovações de artista e intervenções de moderação (`D-03`) gravam auditoria sem vazar tokens/PII em claro nem identidade do denunciante.
+  5. Painel não exibe métricas de igreja/artista (`D-04` / `GX Analytics §17`), contagens públicas, módulo financeiro/gateway/split, Rádio Online, `Observador PF-03`, IA ou gestão de vídeos (enquanto Etapa 4 não for liberada).
 
 ---
 
-## Etapa 3 — Aplicativo Usuário Final & Visitante (React Native / Expo) *(+ eventual Web pública apenas se `D-01 = B`)*
+## Etapa 3 — Aplicativo Usuário Final & Visitante (Expo Android/iOS — Exclusivo na V1 conforme `ADR-001`)
 
-- **Pré-requisito de entrada:** Etapas 1 e 2 aprovadas; decisões `D-01` a `D-04` do Portão 0 aplicadas. *(Não depende de decisão sobre vídeos `D-05`/`PF-01`, desde que permaneça integralmente sem vídeo, Bunny Stream, upload ou player. Nota sobre Busca `PF-04`: se a composição exata do Catálogo Interno ainda não estiver confirmada até aqui, a busca opera exclusivamente sobre o escopo documental já aprovado para E3 — Igrejas e Artistas públicos).*
-- **Escopo exato:** Construção do app nativo em Expo (zero WebView/PWA como app, zero dados financeiros):
-  - **Visitante:** busca interna determinística no escopo documental aprovado (`Tudo/Músicas/Pregações/Igrejas`, zero `"Orações"`), leitura de Bio da Igreja e vitrine do Artista; qualquer ação protegida redireciona ao login/cadastro sem gerar registro no banco.
-  - **Usuário Autenticado:** identidade pública opcional separada dos dados privados; **Seguir** Igrejas/Artistas; solicitação manual de **Vínculo** via busca interna (zero QR); troca explícita de contexto entre múltiplas igrejas vinculadas conforme ADR **`D-02`**; envio/histórico de **Pedido de Oração** apenas com vínculo ativo; bloqueio pessoal (`user_blocks`) e denúncia (`moderation_reports` para perfis/conteúdos não-vídeo conforme **`D-03`**).
-  - **Meu Espaço Artístico (Núcleo Básico não-vídeo):** criação/edição da vitrine pública, portfólio não-vídeo (`artist_portfolio_items`) e envio do formulário de qualificação manual (sem alteração automática de `operational_tier` e sem "Métricas básicas" salvo decisão expressa contrária em **`D-04`**).
+- **Pré-requisito de entrada:** Etapas 1 e 2 aprovadas, aplicando `ADR-001` a `ADR-004` (`D-01` Alt. A: exclusivamente Expo, sem Web pública na V1). *(Não depende de decisão sobre vídeos `D-05`/`PF-01`, desde que permaneça integralmente sem vídeo, Bunny Stream, upload ou player. Nota sobre Busca `PF-04`: se a composição exata do Catálogo Interno ainda não estiver confirmada até aqui, a busca opera exclusivamente sobre o escopo documental já aprovado para E3 — Igrejas e Artistas públicos).*
+- **Escopo exato:** Construção do app nativo em Expo (Android/iOS — único cliente de usuário final/visitante na V1, zero WebView/PWA como app, zero dados financeiros):
+  - **Visitante:** busca interna determinística no escopo documental aprovado (`Tudo/Músicas/Pregações/Igrejas`, zero `"Orações"`), leitura de Bio da Igreja e vitrine do Artista (**zero contagens públicas de seguidores/engajamento conforme `D-04`**); qualquer ação protegida redireciona ao login/cadastro sem gerar registro no banco.
+  - **Usuário Autenticado:** identidade pública opcional separada dos dados privados; **Seguir** Igrejas/Artistas (sem exibir contagem pública de seguidores); solicitação manual de **Vínculo** via busca interna (zero QR); troca explícita de contexto entre múltiplas igrejas vinculadas validada em tempo real no PostgreSQL/RLS (`ADR-002`); envio/histórico de **Pedido de Oração** apenas com vínculo ativo; bloqueio pessoal (`user_blocks`) e denúncia/acompanhamento (`moderation_reports` para perfis/conteúdos não-vídeo conforme **`ADR-003`**).
+  - **Meu Espaço Artístico (Núcleo Básico não-vídeo):** criação/edição da vitrine pública, portfólio não-vídeo (`artist_portfolio_items`) e envio do formulário de qualificação manual (sem alteração automática de `operational_tier`, **sem métricas de artista/"Métricas básicas" e sem contagens públicas conforme `ADR-004`**).
   - **Central de Notificações Essenciais + Rate Limiting (`Fase 2C`):** vínculo decidido e resposta de oração (via `essential_notifications`) com preferência e opt-out; aplicação do rate limit nos endpoints de busca, solicitação de vínculo, envio de oração e denúncias.
 - **Critérios de verificação especificados:**
-  1. Isolamento multi-igreja no app: trocar entre Igreja A e Igreja B isola pedidos, avisos e permissões no servidor.
+  1. Isolamento multi-igreja e revogação imediata no app (`ADR-002`): trocar entre Igreja A e Igreja B isola pedidos, avisos e permissões no servidor em tempo real, bloqueando imediatamente sessões cujo vínculo/cargo foi revogado.
   2. Tentativa de pedir oração sem vínculo ativo é bloqueada na UI e rejeitada no backend/RLS sem criar vínculo nem pedido.
   3. Artista no *Meu Espaço Artístico* não possui caminho de UI nem API para autopromoção de `operational_tier`.
-  4. Nenhum payload, tela ou cache offline armazena dados financeiros, PII privado de terceiros ou métricas analíticas bloqueadas (`OBS-25`), e o cache local é limpo integralmente no logout (`Governança §8`).
-  5. Visitante não executa mutações autenticadas; contagens públicas só aparecem se e conforme autorizado explicitamente em `D-04`.
-  6. Ausência verificada de: upload/player Bunny Stream (antes da Etapa 4), GX Orbital em produção, GX IA EX, `Observador PF-03` não autorizado, QR de vínculo e Booster.
+  4. Nenhum payload, tela ou cache offline armazena dados financeiros, PII privado de terceiros, **métricas de igreja/artista** ou **contagens públicas** (`ADR-004`: curtidas, visualizações, seguidores e engajamentos ocultos), e o cache local é limpo integralmente no logout (`Governança §8`).
+  5. Visitante não executa mutações autenticadas; nenhuma interface Web pública de usuário final existe na V1 (`ADR-001`).
+  6. Ausência verificada de: upload/player Bunny Stream (antes da Etapa 4), GX Orbital em produção, GX IA EX, `Observador PF-03`, QR de vínculo e Booster.
 
 ---
 
-## Etapa 4 — Mídia Própria (Bunny Stream + Vídeos) *(Estritamente Condicionada ao Portão Pré-Mídia: `D-05` + `PF-01`, além de `D-03` e `D-04`)*
+## Etapa 4 — Mídia Própria (Bunny Stream + Vídeos) *(Estritamente Condicionada ao Portão Pré-Mídia: `D-05` + `PF-01`)*
 
 - **Pré-requisito obrigatório de entrada (Portão Pré-Mídia — antes da Etapa 4):** Etapa 3 aprovada **E** fechamento formal do **Portão Pré-Mídia** pelo fundador + validação Bunny Stream cobrindo:
-  - `D-05` completo: `PD-01` (`180,0s`), `PD-03` (player mobile Expo), `PD-04` (retenção original), `PD-05` (tetos anti-abuso e Circuit Breaker ~R$150/mês), `PD-06` + `OBS-32` (dono funcional `> 3:00` e `Vídeos Curtos §19`);
-  - `PF-01`: confirmação contratual/técnica do plano Bunny Stream (upload efêmero, webhooks idempotentes, URLs assinadas e zero anúncios automáticos);
-  - `D-03` (regra de denúncia de vídeo/comentário) e `D-04` (contagens públicas em vídeos).
+  - `D-05` completo: `PD-01` (`180,0s`), `PD-03` (player mobile no **Expo** conforme `D-01 = A`), `PD-04` (retenção original), `PD-05` (tetos anti-abuso e Circuit Breaker ~R$150/mês), `PD-06` + `OBS-32` (dono funcional `> 3:00` e `Vídeos Curtos §19`);
+  - `PF-01`: confirmação contratual/técnica do plano Bunny Stream (upload efêmero, webhooks idempotentes, URLs assinadas e zero anúncios automáticos).
+  - *Decisões já consolidadas do Portão 0 aplicadas automaticamente na Etapa 4:* **`ADR-001`** (consumo apenas no App Expo), **`ADR-003`** (notificação/participação do autor para esclarecimentos ou correções em vídeos/comentários sem poder decidir/apagar/encerrar, com denunciante sigiloso e zero remoção automática por denúncia única) e **`ADR-004`** (ocultação de todas as contagens públicas: curtidas, visualizações, seguidores e engajamento).
   - *Regra de bloqueio:* Enquanto o Portão Pré-Mídia não for resolvido, a Etapa 4 permanece bloqueada e a pendência `D-05` **não é considerada aprovada por ausência de resposta**.
 - **Escopo exato:**
   - Criação das 4 tabelas de mídia (`videos`, `video_comments`, `video_likes`, `saved_video_refs`);
   - Edge Function de autorização e emissão de upload seguro para Bunny Stream (segredos apenas server-side) com enforcement e rate limiting (`Fase 2D`) dos tetos `PD-05`;
   - Webhook idempotente Bunny Stream → Supabase (`draft → uploading → processing → published`);
-  - Experiência vertical 9:16 de Vídeos Curtos (`≤ 3:00`) + suporte estrutural `> 3:00` conforme `PD-06`, 1 áudio ativo por vez, liberação de recursos fora da janela, zero anúncios VAST;
-  - Atualização da busca interna *(incorporando vídeos próprios na expansão da Etapa 4; eventual ampliação adicional pende apenas de `Busca PF-04`)*, notificações (`essential_notifications` para comentário em vídeo) e anonimização de autor em encerramento de conta (`OBS-24`).
+  - Experiência vertical 9:16 de Vídeos Curtos (`≤ 3:00`) no App Expo + suporte estrutural `> 3:00` conforme `PD-06`, 1 áudio ativo por vez, liberação de recursos fora da janela, zero anúncios VAST e **zero contagens públicas (`D-04`)**;
+  - Atualização da busca interna *(incorporando vídeos próprios na expansão da Etapa 4; eventual ampliação adicional pende apenas de `Busca PF-04`)*, notificações (`essential_notifications` para comentário em vídeo e solicitação de esclarecimento ao autor `D-03`) e anonimização de autor em encerramento de conta (`OBS-24`).
 - **Critérios de verificação especificados:**
   1. Vídeos em `draft`, `uploading` ou `processing` jamais aparecem no feed, perfil ou busca pública.
   2. Nenhuma chave privada ou token de escrita do Bunny Stream está presente no bundle Expo ou Next.js client.
   3. Encerramento de conta (`OBS-24`) preserva vídeo público sem expor nome/foto/PII do ex-titular e apaga dados pessoais sem base legal.
-  4. Zero VAST ou anúncio de terceiros carregado no player; retirada de circulação vs moderação gravam auditoria distinta (`moderation_actions_audit`).
+  4. Zero VAST ou anúncio de terceiros carregado no player; zero contador numérico público de visualizações/curtidas/seguidores exibido ou retornado (`ADR-004`); denúncia de vídeo/comentário permite esclarecimento do autor sem revelar denunciante nem permitir decisão/exclusão unilateral (`ADR-003`).
 
 ---
 
@@ -107,30 +121,33 @@ Antes de escrever a primeira linha de migração SQL, Edge Function ou interface
 - **Escopo exato:**
   - **Rate Limiting (`Fase 3` — validação e aceite final):** Testes de carga, simulação de abuso e validação objetiva de respostas `429` e cabeçalhos/limiares em todas as rotas ativas implementadas nas Etapas 1–4 (`auth`, mutações Web/Mobile e emissão de upload se a Etapa 4 estiver ativa);
   - Verificação transversal de `deleted_at`, convergência/unicidade `Pessoa ↔ Conta` e fluxos LGPD (`OBS-24`);
+  - Validação completa das políticas aprovadas no Portão 0: superfície exclusivamente Expo para usuários finais/visitantes sem web pública (`ADR-001`), revogação imediata de contexto institucional via PostgreSQL/RLS independente de claims antigos de JWT (`ADR-002`), fluxo centralizado de denúncias/moderação com 5 estados auditáveis, 6 sanções, sigilo do denunciante e metas operacionais sem remoção automática (`ADR-003`), e ausência absoluta de métricas de igreja/artista ou contagens públicas (`ADR-004`);
   - Auditoria de logs (`security_audit_logs` e `moderation_actions_audit`) garantindo ausência de tokens, senhas em claro ou PII em excesso;
   - Remoção/arquivamento dos simuladores legados de `arca-ex@c4ae8e1` e bateria completa de regressão dos 14 elos (derivando `auth.uid()` exclusivamente server-side), isolamento RLS em linhas e proteção de colunas (`GRANT`/`REVOKE`, `views` e projeções explícitas).
 - **Critérios de saída para produção controlada:**
   1. **Zero pendências de Categoria D em aberto nos módulos efetivamente liberados nesta v1** (nenhum módulo pode entrar em produção com decisão estrutural pendente dentro do próprio escopo liberado).
-  2. **Zero funcionalidades das Categorias B, C ou E implementadas indevidamente** (zero `GX Analytics Engine`, zero `GX IA EX`, zero `GX Orbital` em produção, zero busca externa YouTube/IA, zero `Observador PF-03` sem autorização expressa, zero QR de vínculo, zero cobrança/VAST e zero mídia/vídeo caso `D-05`/`PF-01` não tenha sido liberado).
-  3. **Todas as decisões obrigatórias referentes aos módulos efetivamente liberados na v1 devidamente resolvidas** (`Portão 0` completo com `D-01` a `D-04` + `Portão Pré-Mídia` com `D-05`/`PF-01` caso a Etapa 4 integre a entrega; mantendo `D-05`/`PF-01` formalmente registradas como pendentes e não-aprovadas caso a entrega ocorra sem vídeo após E1–E3, além de manter isoladas e documentadas fora da v1 inicial as pendências de fases futuras: `GX Orbital`, `GX IA EX`, busca externa YouTube/IA, `Observador PF-03` e eventual ampliação futura além de `PF-04`).
-  4. **Evidência objetiva de 100% dos testes obrigatórios executados e aprovados** (matriz completa de RLS em linhas + proteção de colunas sensíveis, cadeia canônica de 14 elos resolvendo `auth.uid()` exclusivamente no servidor, testes de carga `429` da Fase 3 de Rate Limiting, fluxos LGPD `OBS-24` e verificação negativa B/C/E).
-  5. Termos jurídicos mínimos de LGPD (`OBS-24`) e responsabilidade de mídia validados pelo fundador.
+  2. **Zero funcionalidades das Categorias B, C ou E implementadas indevidamente** (zero `GX Analytics Engine`, zero métricas de igreja ou artista, zero contagens públicas de curtidas/visualizações/seguidores/engajamento, zero interface pública web de usuário final, zero `GX IA EX`, zero `GX Orbital` em produção, zero busca externa YouTube/IA, zero `Observador PF-03` sem autorização expressa, zero QR de vínculo, zero cobrança/VAST e zero mídia/vídeo caso `D-05`/`PF-01` não tenha sido liberado).
+  3. **Todas as decisões obrigatórias referentes aos módulos efetivamente liberados na v1 cumpridas integralmente** (`Portão 0` consolidado via `ADR-001` a `ADR-004` para `D-01` a `D-04` + `Portão Pré-Mídia` com `D-05`/`PF-01` caso a Etapa 4 integre a entrega; mantendo `D-05`/`PF-01` formalmente registradas como pendentes e não-aprovadas caso a entrega ocorra sem vídeo após E1–E3, além de manter isoladas e documentadas fora da v1 inicial as pendências de fases futuras: `GX Orbital`, `GX IA EX`, busca externa YouTube/IA, `Observador PF-03` e eventual ampliação futura além de `PF-04`).
+  4. **Evidência objetiva de 100% dos testes obrigatórios executados e aprovados** (matriz completa de RLS em linhas + proteção de colunas sensíveis, revogação imediata `D-02`, moderação e sigilo `D-03`, bloqueio de métricas/contagens `D-04`, cadeia canônica de 14 elos resolvendo `auth.uid()` exclusivamente no servidor, testes de carga `429` da Fase 3 de Rate Limiting, fluxos LGPD `OBS-24` e verificação negativa B/C/E).
+  5. Termos jurídicos mínimos de LGPD (`OBS-24`), explicitação operacional das metas de primeira análise da moderação (`ADR-003` — metas operacionais, não garantias ininterruptas) e responsabilidade de mídia validados pelo fundador.
 
 ---
 
 ## Controle Formal de Status: Especificação vs Implementação vs Execução vs Comprovação
 
 | Domínio / Controle Obrigatório | Etapas Alvo | Especificação | Teste Implementado | Teste Executado | Resultado Comprovado |
-|---|---|---|---|---|---|---|
-| **1. Isolamento entre igrejas e múltiplos vínculos (`OBS-23` / `D-02`)** | E1, E2, E3, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+|---|---|---|---|---|---|
+| **1. Isolamento entre igrejas, validação em tempo real e revogação imediata independente de JWT (`OBS-23` / `ADR-002`)** | E1, E2, E3, E5 | Definida (`ADR-002`) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
 | **2. Bloqueio de pedido de oração/interação sem vínculo ativo (`OBS-03`, `OBS-36`)** | E1, E3, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
 | **3. Impedimento de autopromoção do artista (`OBS-10` — `operational_tier`)** | E1, E2, E3 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
-| **4. Separação Web Admin vs Mobile (`403 Forbidden` por capability + 2FA)** | E1, E2, E3, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **4. Separação exclusiva Expo Usuário Final/Visitante vs Next.js Admin (`ADR-001` — `403 Forbidden` + 2FA, zero web pública)** | E1, E2, E3, E5 | Definida (`ADR-001`) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
 | **5. Proteção de dados privados e campos sensíveis (RLS em linhas + `GRANT`/`REVOKE`, `views` e projeções explícitas em `accounts` / perfis / busca)** | E1, E3, E5 | Definida neste plano (`07` §7.3) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
-| **6. Auditoria sem exposição de tokens, senhas em claro ou PII em excesso** | E1, E2, E4, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
-| **7. Validação integral da cadeia de 14 elos (`Governança §3`) resolvendo `auth.uid()` exclusivamente no servidor (sem ID do cliente)** | E1, E5 | Definida neste plano (`07` §7.3) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
-| **8. Rate Limiting em 3 fases coerentes (E1 política+auth/borda → E2/E3/E4 aplicação por rota → E5 testes de carga e aceite `429`)** | E1, E2, E3, E4, E5 | Definida neste plano (`03`, `07` §7.6) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
-| **9. Verificação negativa: zero B/C/E e zero `D` aberta nos módulos efetivamente liberados (Analytics, IA, Orbital, Observador PF-03, Busca externa, QR, VAST, Vídeo pré-`D-05`)** | E1, E2, E3, E4, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **6. Moderação centralizada (`ADR-003`): 5 estados, 6 sanções, sigilo do denunciante, zero remoção automática e zero decisão/exclusão pelo autor** | E1, E2, E3, E4, E5 | Definida (`ADR-003`) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **7. Bloqueio de métricas/contagens (`ADR-004`): contadores operacionais apenas ao proprietário, zero métricas igreja/artista e zero contagens públicas** | E2, E3, E4, E5 | Definida (`ADR-004`) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **8. Auditoria sem exposição de tokens, senhas em claro ou PII em excesso** | E1, E2, E4, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **9. Validação integral da cadeia de 14 elos (`Governança §3`) resolvendo `auth.uid()` exclusivamente no servidor (sem ID do cliente)** | E1, E5 | Definida neste plano (`07` §7.3) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **10. Rate Limiting em 3 fases coerentes (E1 política+auth/borda → E2/E3/E4 aplicação por rota → E5 testes de carga e aceite `429`)** | E1, E2, E3, E4, E5 | Definida neste plano (`03`, `07` §7.6) | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
+| **11. Verificação negativa: zero B/C/E e zero `D` aberta nos módulos efetivamente liberados (Analytics, IA, Orbital, Observador PF-03, Busca externa, QR, VAST, Vídeo pré-`D-05`)** | E1, E2, E3, E4, E5 | Definida neste plano | **NÃO** *(0 arquivos)* | **NÃO** | **Pendente** *(fase documental)* |
 
 ---
 
