@@ -4,15 +4,25 @@
 
 | Verificação | Tipo de Ambiente | Comando Executado | Resultado Real |
 |---|---|---|---|
+| **Checagem Deno Estrita** | Runtime `deno 2.9.8` (TS `6.0.3`, `strict: true`) | `deno check --config supabase/functions/deno.json supabase/functions/_shared/security.ts supabase/functions/{admin-gateway,auth-recovery,essential-notifications-dispatch}/index.ts tests/deno/edge_functions_real_deno.test.ts` | **Exit code `0` (`0` erros)** |
+| **Execução Real das 3 Edge Functions em Deno** | Subprocessos **`deno 2.9.8` (`Deno.serve`)** em `127.0.0.1` + stub local PostgREST/GoTrue em memória (zero rede externa) | `deno test --allow-net=127.0.0.1 --allow-env --allow-run=... --config supabase/functions/deno.json tests/deno/edge_functions_real_deno.test.ts` | **`2 passed (2)`, `0 failed` (`~485ms`), exit code `0`** |
 | **Suítes Etapa 1 (`01` a `07`)** | PostgreSQL 19 embarcado (`PGlite`) + Handlers Edge + Loopback HTTP Node + Verificação Estática | `npx vitest run tests/stage1 --reporter=verbose` | **`7 passed (7)` suítes, `35 passed (35)` testes, exit code `0`** |
-| **Checagem TypeScript** | Estático (`tsc`) | `npm run lint` (`tsc --noEmit`) | **Exit code `0` (`0` erros)** |
+| **Checagem TypeScript (Node/Vite)** | Estático (`tsc`, excluindo `dist` e `tests/deno`) | `npm run lint` (`tsc --noEmit`) | **Exit code `0` (`0` erros)** |
 | **Build do Projeto** | Estático / Bundler (`vite`) | `npm run build` (`vite build`) | **Build concluído sem erros** |
-| **Auditoria de Dependências** | Lockfile `bun.lock` (`bun`) | `bun audit` | **`0` vulnerabilidades em `242` pacotes** *(após remoção de `@google/genai`)* |
-| **GoTrue / Google OAuth / MFA ao vivo / Deno CLI / Supabase Cloud** | Runtime externo real | *Não executado neste sandbox* | **Pendente de infraestrutura Supabase real** (explicitamente separado das evidências locais) |
+| **Auditoria de Dependências** | Lockfile `bun.lock` (`bun`) | `bun audit` | **`0` vulnerabilidades em `242` pacotes** *(sem `@google/genai`)* |
+| **GoTrue / Google OAuth / MFA ao vivo / Supabase Cloud** | Runtime externo real + Docker CLI | *Não executado neste sandbox* | **Pendente de infraestrutura Supabase real** (explicitamente separado dos testes `PGlite` e `deno 2.9.8`) |
 
 ---
 
-## 2. Detalhamento das 7 Suítes por Tipo de Execução (`35/35` Aprovados)
+## 2. Detalhamento da Suíte Deno Real (`2/2`) e das 7 Suítes Vitest (`35/35`)
+
+### Suíte Deno Real — `tests/deno/edge_functions_real_deno.test.ts` (`2/2` em `deno 2.9.8`)
+*Nota de transparência:* esta suíte executa os arquivos reais das 3 Edge Functions diretamente pelo binário `deno` (`Deno.Command` + `Deno.serve` em `127.0.0.1`), completamente separada dos testes Node HTTP/Vitest.
+1. `Real Deno Runtime: all 3 Edge Functions boot and fail closed with 503 when server env vars are missing` — **PASSED** (`deno 2.9.8`): sobe `admin-gateway/index.ts` (`:18101`), `auth-recovery/index.ts` (`:18102`) e `essential-notifications-dispatch/index.ts` (`:18103`) com `clearEnv: true` e confirma inicialização HTTP + resposta `503 EDGE_RUNTIME_ENV_NOT_CONFIGURED` nas 3 funções.
+2. `Real Deno Runtime: admin-gateway, auth-recovery & essential-notifications-dispatch enforce JWT iss/aud, 403, 404, 429, OBS-38 & 200/202 over real Deno HTTP` — **PASSED** (`deno 2.9.8`): sobe as 3 funções (`:18111`–`:18113`) apontadas para um servidor stub Deno em `127.0.0.1:18190` (sem Supabase remoto) e comprova:
+   - `admin-gateway`: `401` sem bearer / `iss` inválido / `aud` forjada, `403` para `mobile` em `/admin/church` e para `web_admin` `aal1` em `/sovereign/counters`, `200` com `web_admin` + `aal2` em `/sovereign/counters` e `/admin/context/verify`, e `404` em `/admin/bunny-video`.
+   - `auth-recovery`: `405` em `GET`, `202` idêntico entre conta Google-only e desconhecida com `0` chamadas ao stub `/auth/v1/recover` (`OBS-38`), `4` chamadas permitidas para email-only e **`429 Too Many Requests` + `Retry-After`** na 5ª tentativa.
+   - `essential-notifications-dispatch`: `403` para token `mobile`, `403` para evento Stage 4 (`video_comment_received`) e `200` para evento aprovado Etapa 1 (`prayer_response_received`), registrando evento em `log_security_event`.
 
 ### Suíte 1 — `tests/stage1/01-canonical-14-links.test.ts` (`7/7` — `PGlite / PostgreSQL 19 real`)
 1. `validates links 1-14 positively when all 14 criteria match via auth.uid()` — **PASSED** (`PGlite`)

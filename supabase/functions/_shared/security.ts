@@ -34,8 +34,11 @@ export function getRuntimeEnv(name: string): string | undefined {
     const val = denoEnv.get(name);
     if (val !== undefined && val !== '') return val;
   }
-  if (typeof process !== 'undefined' && process.env) {
-    const val = process.env[name];
+  const nodeEnv = (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env;
+  if (nodeEnv) {
+    const val = nodeEnv[name];
     if (val !== undefined && val !== '') return val;
   }
   return undefined;
@@ -376,7 +379,7 @@ export function assertRouteCapability(
   claims: VerifiedSessionClaims,
   routeClass: RouteSecurityClass,
   jwtConfig: JwtValidationConfig = getJwtValidationConfig(),
-): { allowed: true } | { allowed: false; status: 403; error: string } {
+): { allowed: true; error?: string } | { allowed: false; status: 403; error: string } {
   if (claims.iss !== jwtConfig.issuer) {
     return {
       allowed: false,
@@ -435,11 +438,19 @@ export function extractBearerToken(req: Request): string | null {
 export function registerDenoServe(
   handler: (req: Request) => Promise<Response> | Response,
 ): boolean {
-  const denoGlobal = (
-    globalThis as { Deno?: { serve?: (fn: (req: Request) => Promise<Response> | Response) => void } }
-  ).Deno;
+  type DenoServeFn = {
+    (fn: (req: Request) => Promise<Response> | Response): unknown;
+    (opts: { port: number; hostname?: string }, fn: (req: Request) => Promise<Response> | Response): unknown;
+  };
+  const denoGlobal = (globalThis as { Deno?: { serve?: DenoServeFn } }).Deno;
   if (denoGlobal && typeof denoGlobal.serve === 'function') {
-    denoGlobal.serve(handler);
+    const portRaw = getRuntimeEnv('EDGE_PORT');
+    const port = portRaw ? Number(portRaw) : 0;
+    if (Number.isInteger(port) && port > 0) {
+      denoGlobal.serve({ port, hostname: getRuntimeEnv('EDGE_HOSTNAME') ?? '127.0.0.1' }, handler);
+    } else {
+      denoGlobal.serve(handler);
+    }
     return true;
   }
   return false;

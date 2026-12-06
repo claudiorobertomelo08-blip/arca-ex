@@ -85,7 +85,8 @@
 - `public.decide_church_membership(...)`, `public.submit_prayer_response(...)`
 
 ### 4.3 Edge Functions Web-Standard + Entrypoints `Deno.serve` (`supabase/functions/`)
-- `_shared/security.ts` — `verifyHs256Jwt` (assinatura HS256, `exp`, `iss`, `aud` e vinculação estrita `capability ↔ aud`), `assertRouteCapability` (`403`), `SlidingWindowRateLimiter` Fase 1+2A (`429`), `sanitizeAuditMetadata`, `registerDenoServe`.
-- `auth-recovery/index.ts` — `handleAuthRecoveryRequest`, `createAuthRecoveryDepsFromEnv`, `createAuthRecoveryEntrypoint` + `registerDenoServe`.
-- `admin-gateway/index.ts` — `handleAdminGatewayRequest`, `createAdminGatewayDepsFromEnv`, `createAdminGatewayEntrypoint` + `registerDenoServe`.
-- `essential-notifications-dispatch/index.ts` — `handleEssentialNotificationsDispatch`, `createNotificationDispatchDepsFromEnv`, `createEssentialNotificationsEntrypoint` + `registerDenoServe`.
+- `deno.json` — configuração estrita (`"strict": true`) para checagem e execução nativa em Deno 2.9.8 / TypeScript 6.
+- `_shared/security.ts` — `verifyHs256Jwt` (assinatura HS256, `exp`, `iss`, `aud` e vinculação estrita `capability ↔ aud`), `assertRouteCapability` (`403`), `SlidingWindowRateLimiter` Fase 1+2A (`429`), `sanitizeAuditMetadata`, `registerDenoServe` (com suporte opcional a `EDGE_PORT`/`EDGE_HOSTNAME` para testes isolados em `127.0.0.1` e padrão `Deno.serve(handler)` no Supabase Edge Runtime).
+- `auth-recovery/index.ts` — `handleAuthRecoveryRequest`, `createAuthRecoveryDepsFromEnv`, `createAuthRecoveryEntrypoint` + `registerDenoServe` (verificado em runtime real `deno 2.9.8`).
+- `admin-gateway/index.ts` — `handleAdminGatewayRequest`, `createAdminGatewayDepsFromEnv`, `createAdminGatewayEntrypoint` + `registerDenoServe` (verificado em runtime real `deno 2.9.8`).
+- `essential-notifications-dispatch/index.ts` — `handleEssentialNotificationsDispatch`, `createNotificationDispatchDepsFromEnv`, `createEssentialNotificationsEntrypoint` + `registerDenoServe` (verificado em runtime real `deno 2.9.8`).

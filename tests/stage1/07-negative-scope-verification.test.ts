@@ -217,7 +217,10 @@ describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Enums, Manife
     }
 
     // 5. Confirm strictly Stage 1 Edge Functions exist
-    const funcDirs = fs.readdirSync(path.join(rootDir, 'supabase/functions'));
+    const funcDirs = fs
+      .readdirSync(path.join(rootDir, 'supabase/functions'), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
     expect(funcDirs.sort()).toEqual([
       '_shared',
       'admin-gateway',
