@@ -10,7 +10,9 @@
 
 import {
   SlidingWindowRateLimiter,
+  getRuntimeEnv,
   rateLimit429Response,
+  registerDenoServe,
   sanitizeAuditMetadata,
 } from '../_shared/security.ts';
 
@@ -134,3 +136,100 @@ export async function handleAuthRecoveryRequest(
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
 }
+
+const sharedLimiter = new SlidingWindowRateLimiter();
+
+export function createAuthRecoveryDepsFromEnv(
+  fetchImpl: typeof fetch = fetch,
+): AuthRecoveryDeps | null {
+  const supabaseUrl = getRuntimeEnv('SUPABASE_URL');
+  const serviceRoleKey = getRuntimeEnv('SUPABASE_SERVICE_ROLE_KEY');
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    return null;
+  }
+
+  const baseUrl = supabaseUrl.replace(/\/+$/, '');
+
+  return {
+    rateLimiter: sharedLimiter,
+    findAccountByEmail: async (normalizedEmail: string) => {
+      const url = `${baseUrl}/rest/v1/accounts?select=id,person_ref,status,auth_providers&auth_email=eq.${encodeURIComponent(normalizedEmail)}&deleted_at=is.null&limit=1`;
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      });
+      if (!res.ok) return null;
+      const rows = (await res.json()) as Array<{
+        id: string;
+        person_ref: string;
+        status: string;
+        auth_providers: Array<'email' | 'google'>;
+      }>;
+      const row = rows[0];
+      if (!row) return null;
+      return {
+        id: row.id,
+        personRef: row.person_ref,
+        status: row.status,
+        authProviders: row.auth_providers,
+      };
+    },
+    issueEmailRecoveryLink: async (_accountId: string, normalizedEmail: string) => {
+      const res = await fetchImpl(`${baseUrl}/auth/v1/recover`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
+      if (!res.ok) {
+        throw new Error(`GOTRUE_RECOVERY_FAILED_${res.status}`);
+      }
+    },
+    writeSecurityAudit: async (entry) => {
+      await fetchImpl(`${baseUrl}/rest/v1/rpc/log_security_event`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          p_actor_account_id: entry.actorAccountId,
+          p_event_type: entry.eventType,
+          p_resource_type: 'accounts',
+          p_resource_id: entry.actorAccountId,
+          p_church_id: null,
+          p_outcome: entry.outcome,
+          p_safe_metadata: entry.safeMetadata,
+        }),
+      });
+    },
+  };
+}
+
+export function createAuthRecoveryEntrypoint(
+  depsOverride?: AuthRecoveryDeps | (() => AuthRecoveryDeps | null),
+): (req: Request) => Promise<Response> {
+  return async (req: Request): Promise<Response> => {
+    const resolvedDeps =
+      typeof depsOverride === 'function'
+        ? depsOverride()
+        : (depsOverride ?? createAuthRecoveryDepsFromEnv());
+    if (!resolvedDeps) {
+      return new Response(
+        JSON.stringify({ error: 'EDGE_RUNTIME_ENV_NOT_CONFIGURED' }),
+        { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+      );
+    }
+    return handleAuthRecoveryRequest(req, resolvedDeps);
+  };
+}
+
+registerDenoServe(createAuthRecoveryEntrypoint());

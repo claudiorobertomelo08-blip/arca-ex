@@ -1,7 +1,7 @@
 // ============================================================================
 // ARKA EX — Stage 1 Edge Function: admin-gateway
 // Purpose:
-//   - Server-side capability/audience enforcement (mobile -> 403 Forbidden)
+//   - Server-side JWT (sig, exp, iss, aud) & capability/audience check (mobile -> 403)
 //   - 2FA (aal2) enforcement on sovereign routes
 //   - Stage 1 Edge base rate limiting (429)
 //   - Real-time PostgreSQL validation (ADR-002) and ADR-004 sovereign counters
@@ -9,21 +9,27 @@
 // ============================================================================
 
 import {
+  JwtValidationConfig,
   RouteSecurityClass,
   SlidingWindowRateLimiter,
   VerifiedSessionClaims,
   assertRouteCapability,
   extractBearerToken,
+  getJwtValidationConfig,
+  getRuntimeEnv,
   rateLimit429Response,
+  registerDenoServe,
   sanitizeAuditMetadata,
   verifyHs256Jwt,
 } from '../_shared/security.ts';
 
 export interface AdminGatewayDeps {
   jwtSecret: string;
+  jwtConfig?: JwtValidationConfig;
   rateLimiter: SlidingWindowRateLimiter;
   getSovereignCountersFromDb: (
     claims: VerifiedSessionClaims,
+    rawToken: string,
   ) => Promise<{
     total_users: number;
     total_churches: number;
@@ -32,6 +38,7 @@ export interface AdminGatewayDeps {
   verifyChurchContextFromDb: (
     accountId: string,
     churchId: string,
+    rawToken: string,
   ) => Promise<boolean>;
   writeSecurityAudit: (entry: {
     actorAccountId: string | null;
@@ -56,8 +63,9 @@ export async function handleAdminGatewayRequest(
 ): Promise<Response> {
   const url = new URL(req.url, 'http://localhost');
   const routeClass = classifyRoute(url.pathname);
+  const jwtConfig = deps.jwtConfig ?? getJwtValidationConfig();
 
-  // Explicit negative boundary: reject Stage 4 video/Bunny or Analytics routes cleanly
+  // Explicit negative boundary: reject Stage 4 video/Bunny or Analytics/Orbital routes cleanly
   if (
     url.pathname.includes('video') ||
     url.pathname.includes('bunny') ||
@@ -89,16 +97,20 @@ export async function handleAdminGatewayRequest(
 
   let claims: VerifiedSessionClaims;
   try {
-    claims = await verifyHs256Jwt(token, deps.jwtSecret, Math.floor(nowMs / 1000));
-  } catch {
-    return new Response(JSON.stringify({ error: 'UNAUTHORIZED_INVALID_TOKEN' }), {
+    claims = await verifyHs256Jwt(token, deps.jwtSecret, {
+      nowSeconds: Math.floor(nowMs / 1000),
+      jwtConfig,
+    });
+  } catch (err) {
+    const code = err instanceof Error ? err.message : 'UNAUTHORIZED_INVALID_TOKEN';
+    return new Response(JSON.stringify({ error: code }), {
       status: 401,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     });
   }
 
-  // Governança §8 & ADR-001: Capability check is ALWAYS server-side, NEVER via User-Agent
-  const capCheck = assertRouteCapability(claims, routeClass);
+  // Governança §8 & ADR-001: Capability + issuer + audience check is ALWAYS server-side
+  const capCheck = assertRouteCapability(claims, routeClass, jwtConfig);
   if (!capCheck.allowed) {
     await deps.writeSecurityAudit({
       actorAccountId: claims.sub,
@@ -133,7 +145,7 @@ export async function handleAdminGatewayRequest(
   // ADR-004: Sovereign operational counters ONLY
   if (url.pathname === '/sovereign/counters' && req.method === 'GET') {
     try {
-      const counters = await deps.getSovereignCountersFromDb(claims);
+      const counters = await deps.getSovereignCountersFromDb(claims, token);
       return new Response(JSON.stringify({ counters }), {
         status: 200,
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
@@ -157,7 +169,7 @@ export async function handleAdminGatewayRequest(
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
       });
     }
-    const valid = await deps.verifyChurchContextFromDb(claims.sub, churchId);
+    const valid = await deps.verifyChurchContextFromDb(claims.sub, churchId, token);
     if (!valid) {
       return new Response(
         JSON.stringify({ error: 'FORBIDDEN_CONTEXT_OR_REVOKED', code: 403 }),
@@ -175,3 +187,100 @@ export async function handleAdminGatewayRequest(
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
   });
 }
+
+const sharedLimiter = new SlidingWindowRateLimiter();
+
+export function createAdminGatewayDepsFromEnv(
+  fetchImpl: typeof fetch = fetch,
+): AdminGatewayDeps | null {
+  const supabaseUrl = getRuntimeEnv('SUPABASE_URL');
+  const serviceRoleKey = getRuntimeEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const anonKey = getRuntimeEnv('SUPABASE_ANON_KEY') ?? serviceRoleKey;
+  const jwtSecret = getRuntimeEnv('SUPABASE_JWT_SECRET');
+
+  if (!supabaseUrl || !serviceRoleKey || !anonKey || !jwtSecret) {
+    return null;
+  }
+
+  const baseUrl = supabaseUrl.replace(/\/+$/, '');
+  const jwtConfig = getJwtValidationConfig();
+
+  return {
+    jwtSecret,
+    jwtConfig,
+    rateLimiter: sharedLimiter,
+    getSovereignCountersFromDb: async (_claims, rawToken) => {
+      const res = await fetchImpl(`${baseUrl}/rest/v1/rpc/get_sovereign_operational_counters`, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${rawToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      if (!res.ok) {
+        throw new Error(`RPC_SOVEREIGN_COUNTERS_DENIED_${res.status}`);
+      }
+      const rows = (await res.json()) as Array<{
+        total_users: number;
+        total_churches: number;
+        total_active_memberships: number;
+      }>;
+      return rows[0] ?? { total_users: 0, total_churches: 0, total_active_memberships: 0 };
+    },
+    verifyChurchContextFromDb: async (_accountId, churchId, rawToken) => {
+      const res = await fetchImpl(`${baseUrl}/rest/v1/rpc/has_active_church_membership`, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          Authorization: `Bearer ${rawToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ p_church_id: churchId }),
+      });
+      if (!res.ok) return false;
+      const result = await res.json();
+      return result === true;
+    },
+    writeSecurityAudit: async (entry) => {
+      await fetchImpl(`${baseUrl}/rest/v1/rpc/log_security_event`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          p_actor_account_id: entry.actorAccountId,
+          p_event_type: entry.eventType,
+          p_resource_type: 'edge_gateway',
+          p_resource_id: null,
+          p_church_id: entry.churchId ?? null,
+          p_outcome: entry.outcome,
+          p_safe_metadata: entry.safeMetadata,
+        }),
+      });
+    },
+  };
+}
+
+export function createAdminGatewayEntrypoint(
+  depsOverride?: AdminGatewayDeps | (() => AdminGatewayDeps | null),
+): (req: Request) => Promise<Response> {
+  return async (req: Request): Promise<Response> => {
+    const resolvedDeps =
+      typeof depsOverride === 'function'
+        ? depsOverride()
+        : (depsOverride ?? createAdminGatewayDepsFromEnv());
+    if (!resolvedDeps) {
+      return new Response(
+        JSON.stringify({ error: 'EDGE_RUNTIME_ENV_NOT_CONFIGURED' }),
+        { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+      );
+    }
+    return handleAdminGatewayRequest(req, resolvedDeps);
+  };
+}
+
+registerDenoServe(createAdminGatewayEntrypoint());

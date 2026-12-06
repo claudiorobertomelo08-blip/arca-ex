@@ -1,13 +1,19 @@
 // ============================================================================
 // ARKA EX — Stage 1 Edge Function: essential-notifications-dispatch
 // Scope: Stage 1 events ONLY (membership_decided, prayer_response_received)
-// Enforces idempotency (event_key) and opt-out preference; rejects Stage 4 video events.
+// Enforces JWT iss/aud/capability, idempotency (event_key), opt-out preference,
+// and rejects Stage 4 video events.
 // ============================================================================
 
 import {
+  JwtValidationConfig,
   SlidingWindowRateLimiter,
+  assertRouteCapability,
   extractBearerToken,
+  getJwtValidationConfig,
+  getRuntimeEnv,
   rateLimit429Response,
+  registerDenoServe,
   verifyHs256Jwt,
 } from '../_shared/security.ts';
 
@@ -15,6 +21,7 @@ export type Stage1NotificationEvent = 'membership_decided' | 'prayer_response_re
 
 export interface NotificationDispatchDeps {
   jwtSecret: string;
+  jwtConfig?: JwtValidationConfig;
   rateLimiter: SlidingWindowRateLimiter;
   enqueueIdempotentNotification: (input: {
     recipientAccountId: string;
@@ -57,11 +64,26 @@ export async function handleEssentialNotificationsDispatch(
     });
   }
 
+  const jwtConfig = deps.jwtConfig ?? getJwtValidationConfig();
+  let claims;
   try {
-    await verifyHs256Jwt(token, deps.jwtSecret, Math.floor(nowMs / 1000));
-  } catch {
-    return new Response(JSON.stringify({ error: 'UNAUTHORIZED_INVALID_TOKEN' }), {
+    claims = await verifyHs256Jwt(token, deps.jwtSecret, {
+      nowSeconds: Math.floor(nowMs / 1000),
+      jwtConfig,
+    });
+  } catch (err) {
+    const code = err instanceof Error ? err.message : 'UNAUTHORIZED_INVALID_TOKEN';
+    return new Response(JSON.stringify({ error: code }), {
       status: 401,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  // Institutional notification dispatch is restricted to web_admin capability with matching iss/aud
+  const capCheck = assertRouteCapability(claims, 'web_admin', jwtConfig);
+  if (!capCheck.allowed) {
+    return new Response(JSON.stringify({ error: capCheck.error, code: 403 }), {
+      status: 403,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     });
   }
@@ -112,3 +134,82 @@ export async function handleEssentialNotificationsDispatch(
     { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
   );
 }
+
+const sharedLimiter = new SlidingWindowRateLimiter();
+
+export function createNotificationDispatchDepsFromEnv(
+  fetchImpl: typeof fetch = fetch,
+): NotificationDispatchDeps | null {
+  const supabaseUrl = getRuntimeEnv('SUPABASE_URL');
+  const serviceRoleKey = getRuntimeEnv('SUPABASE_SERVICE_ROLE_KEY');
+  const jwtSecret = getRuntimeEnv('SUPABASE_JWT_SECRET');
+
+  if (!supabaseUrl || !serviceRoleKey || !jwtSecret) {
+    return null;
+  }
+
+  const baseUrl = supabaseUrl.replace(/\/+$/, '');
+  const jwtConfig = getJwtValidationConfig();
+
+  return {
+    jwtSecret,
+    jwtConfig,
+    rateLimiter: sharedLimiter,
+    enqueueIdempotentNotification: async (input) => {
+      const rpcRes = await fetchImpl(`${baseUrl}/rest/v1/rpc/enqueue_essential_notification`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          p_recipient_account_id: input.recipientAccountId,
+          p_event_key: input.eventKey,
+          p_event_type: input.eventType,
+          p_church_id: input.churchId,
+          p_reference_id: input.referenceId,
+          p_payload: input.payload,
+        }),
+      });
+      if (!rpcRes.ok) {
+        throw new Error(`NOTIFICATION_ENQUEUE_FAILED_${rpcRes.status}`);
+      }
+      const id = (await rpcRes.json()) as string;
+      const statusRes = await fetchImpl(
+        `${baseUrl}/rest/v1/essential_notifications?select=opted_out&id=eq.${encodeURIComponent(id)}&limit=1`,
+        {
+          method: 'GET',
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+        },
+      );
+      const rows = statusRes.ok
+        ? ((await statusRes.json()) as Array<{ opted_out: boolean }>)
+        : [];
+      return { id, optedOut: Boolean(rows[0]?.opted_out) };
+    },
+  };
+}
+
+export function createEssentialNotificationsEntrypoint(
+  depsOverride?: NotificationDispatchDeps | (() => NotificationDispatchDeps | null),
+): (req: Request) => Promise<Response> {
+  return async (req: Request): Promise<Response> => {
+    const resolvedDeps =
+      typeof depsOverride === 'function'
+        ? depsOverride()
+        : (depsOverride ?? createNotificationDispatchDepsFromEnv());
+    if (!resolvedDeps) {
+      return new Response(
+        JSON.stringify({ error: 'EDGE_RUNTIME_ENV_NOT_CONFIGURED' }),
+        { status: 503, headers: { 'Content-Type': 'application/json; charset=utf-8' } },
+      );
+    }
+    return handleEssentialNotificationsDispatch(req, resolvedDeps);
+  };
+}
+
+registerDenoServe(createEssentialNotificationsEntrypoint());

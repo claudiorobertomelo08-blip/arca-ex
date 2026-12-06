@@ -1,7 +1,7 @@
 // ============================================================================
 // ARKA EX — Stage 1 Edge Security Core
 // Covers:
-//   - JWT HS256/WebCrypto signature & expiry verification (zero unverified claims)
+//   - JWT HS256/WebCrypto signature, expiry, iss, aud & capability-audience binding
 //   - Governança §8 & ADR-001 Capability/Audience enforcement (mobile -> 403 on admin/sovereign/financial)
 //   - Governança §9.3 Rate Limiting (Fase 1 Policy Spec + Fase 2A Active on Auth & Edge Base)
 //   - Secret/Token/PII sanitization for security_audit_logs
@@ -10,14 +10,47 @@
 export type ClientCapability = 'mobile' | 'web_admin';
 export type AuthAssuranceLevel = 'aal1' | 'aal2';
 
+export interface JwtValidationConfig {
+  issuer: string;
+  mobileAudience: string;
+  adminAudience: string;
+}
+
 export interface VerifiedSessionClaims {
   sub: string;
-  aud?: string | string[];
-  iss?: string;
+  iss: string;
+  aud: string | string[];
   exp: number;
   capability: ClientCapability;
   aal: AuthAssuranceLevel;
   email_verified?: boolean;
+}
+
+export function getRuntimeEnv(name: string): string | undefined {
+  const denoEnv = (
+    globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }
+  ).Deno?.env;
+  if (denoEnv && typeof denoEnv.get === 'function') {
+    const val = denoEnv.get(name);
+    if (val !== undefined && val !== '') return val;
+  }
+  if (typeof process !== 'undefined' && process.env) {
+    const val = process.env[name];
+    if (val !== undefined && val !== '') return val;
+  }
+  return undefined;
+}
+
+export function getJwtValidationConfig(
+  overrides?: Partial<JwtValidationConfig>,
+): JwtValidationConfig {
+  return {
+    issuer: overrides?.issuer ?? getRuntimeEnv('ARKA_JWT_ISSUER') ?? 'arka-ex-auth',
+    mobileAudience:
+      overrides?.mobileAudience ?? getRuntimeEnv('ARKA_MOBILE_AUDIENCE') ?? 'arka_mobile',
+    adminAudience:
+      overrides?.adminAudience ?? getRuntimeEnv('ARKA_ADMIN_AUDIENCE') ?? 'arka_web_admin',
+  };
 }
 
 export interface RateLimitPolicy {
@@ -202,6 +235,35 @@ function uint8ArrayToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function normalizeAudienceList(aud: unknown): string[] {
+  if (typeof aud === 'string') {
+    return aud.trim() ? [aud.trim()] : [];
+  }
+  if (Array.isArray(aud)) {
+    return aud
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+  }
+  return [];
+}
+
+function isAudienceValidForCapability(
+  capability: ClientCapability,
+  aud: unknown,
+  config: JwtValidationConfig,
+): boolean {
+  const audiences = normalizeAudienceList(aud);
+  if (audiences.length === 0) return false;
+
+  if (capability === 'mobile') {
+    return audiences.includes(config.mobileAudience) && !audiences.includes(config.adminAudience);
+  }
+  if (capability === 'web_admin') {
+    return audiences.includes(config.adminAudience) && !audiences.includes(config.mobileAudience);
+  }
+  return false;
+}
+
 export async function signHs256Jwt(
   payload: VerifiedSessionClaims,
   secret: string,
@@ -227,14 +289,29 @@ export async function signHs256Jwt(
   return `${signingInput}.${uint8ArrayToBase64Url(new Uint8Array(sig))}`;
 }
 
+export interface VerifyJwtOptions {
+  nowSeconds?: number;
+  jwtConfig?: JwtValidationConfig;
+}
+
 export async function verifyHs256Jwt(
   token: string,
   secret: string,
-  nowSeconds: number = Math.floor(Date.now() / 1000),
+  nowOrOptions: number | VerifyJwtOptions = {},
 ): Promise<VerifiedSessionClaims> {
   if (!secret || secret.length < 16) {
     throw new Error('SERVER_JWT_SECRET_NOT_CONFIGURED');
   }
+
+  const nowSeconds =
+    typeof nowOrOptions === 'number'
+      ? nowOrOptions
+      : (nowOrOptions.nowSeconds ?? Math.floor(Date.now() / 1000));
+  const jwtConfig =
+    typeof nowOrOptions === 'number'
+      ? getJwtValidationConfig()
+      : (nowOrOptions.jwtConfig ?? getJwtValidationConfig());
+
   const parts = token.split('.');
   if (parts.length !== 3) {
     throw new Error('INVALID_JWT_FORMAT');
@@ -278,8 +355,16 @@ export async function verifyHs256Jwt(
     throw new Error('JWT_EXPIRED_OR_INVALID_SUB');
   }
 
+  if (typeof claims.iss !== 'string' || claims.iss !== jwtConfig.issuer) {
+    throw new Error('INVALID_JWT_ISSUER');
+  }
+
   if (claims.capability !== 'mobile' && claims.capability !== 'web_admin') {
     throw new Error('INVALID_CAPABILITY_CLAIM');
+  }
+
+  if (!isAudienceValidForCapability(claims.capability, claims.aud, jwtConfig)) {
+    throw new Error('INVALID_JWT_AUDIENCE');
   }
 
   return claims;
@@ -290,7 +375,24 @@ export type RouteSecurityClass = 'public' | 'mobile_or_admin' | 'web_admin' | 's
 export function assertRouteCapability(
   claims: VerifiedSessionClaims,
   routeClass: RouteSecurityClass,
+  jwtConfig: JwtValidationConfig = getJwtValidationConfig(),
 ): { allowed: true } | { allowed: false; status: 403; error: string } {
+  if (claims.iss !== jwtConfig.issuer) {
+    return {
+      allowed: false,
+      status: 403,
+      error: 'FORBIDDEN_INVALID_ISSUER: token issuer mismatch',
+    };
+  }
+
+  if (!isAudienceValidForCapability(claims.capability, claims.aud, jwtConfig)) {
+    return {
+      allowed: false,
+      status: 403,
+      error: 'FORBIDDEN_AUDIENCE_CAPABILITY_MISMATCH: audience does not match capability',
+    };
+  }
+
   // Governança §8 & ADR-001: Mobile capability NEVER accesses admin, sovereign, or financial operations (403)
   if (
     claims.capability === 'mobile' &&
@@ -328,4 +430,17 @@ export function extractBearerToken(req: Request): string | null {
   if (!header) return null;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
   return match ? match[1].trim() : null;
+}
+
+export function registerDenoServe(
+  handler: (req: Request) => Promise<Response> | Response,
+): boolean {
+  const denoGlobal = (
+    globalThis as { Deno?: { serve?: (fn: (req: Request) => Promise<Response> | Response) => void } }
+  ).Deno;
+  if (denoGlobal && typeof denoGlobal.serve === 'function') {
+    denoGlobal.serve(handler);
+    return true;
+  }
+  return false;
 }

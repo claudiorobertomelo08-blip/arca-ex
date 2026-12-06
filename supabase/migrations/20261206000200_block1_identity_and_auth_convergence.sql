@@ -186,6 +186,95 @@ AS $$
   );
 $$;
 
+-- Automatic Auth -> public.accounts synchronization trigger (respects supabase_auth_admin permissions)
+CREATE OR REPLACE FUNCTION public.on_auth_user_sync_account()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+DECLARE
+  v_provider text;
+BEGIN
+  IF NEW.email IS NULL OR length(btrim(NEW.email)) < 4 THEN
+    RAISE EXCEPTION 'INVALID_AUTH_IDENTITY_INPUT';
+  END IF;
+
+  v_provider := COALESCE(NULLIF(lower(NEW.raw_app_meta_data ->> 'provider'), ''), 'email');
+
+  PERFORM public.sync_auth_user_to_account(
+    NEW.id,
+    NEW.email,
+    (NEW.email_confirmed_at IS NOT NULL),
+    v_provider,
+    NEW.phone
+  );
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.on_auth_identity_sync_account()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth, pg_temp
+AS $$
+DECLARE
+  v_user record;
+BEGIN
+  SELECT id, email, email_confirmed_at, phone
+  INTO v_user
+  FROM auth.users
+  WHERE id = NEW.user_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'AUTH_USER_NOT_FOUND_FOR_IDENTITY';
+  END IF;
+
+  PERFORM public.sync_auth_user_to_account(
+    v_user.id,
+    v_user.email,
+    (v_user.email_confirmed_at IS NOT NULL),
+    lower(NEW.provider),
+    v_user.phone
+  );
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_auth_users_sync_account ON auth.users;
+CREATE TRIGGER trg_auth_users_sync_account
+  AFTER INSERT OR UPDATE OF email, email_confirmed_at, phone, raw_app_meta_data
+  ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.on_auth_user_sync_account();
+
+DROP TRIGGER IF EXISTS trg_auth_identities_sync_account ON auth.identities;
+CREATE TRIGGER trg_auth_identities_sync_account
+  AFTER INSERT OR UPDATE OF provider
+  ON auth.identities
+  FOR EACH ROW
+  EXECUTE FUNCTION public.on_auth_identity_sync_account();
+
+REVOKE ALL ON FUNCTION public.sync_auth_user_to_account(uuid, text, boolean, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.on_auth_user_sync_account() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.on_auth_identity_sync_account() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sync_auth_user_to_account(uuid, text, boolean, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.on_auth_user_sync_account() TO service_role;
+GRANT EXECUTE ON FUNCTION public.on_auth_identity_sync_account() TO service_role;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin') THEN
+    GRANT USAGE ON SCHEMA public TO supabase_auth_admin;
+    GRANT EXECUTE ON FUNCTION public.sync_auth_user_to_account(uuid, text, boolean, text, text) TO supabase_auth_admin;
+    GRANT EXECUTE ON FUNCTION public.on_auth_user_sync_account() TO supabase_auth_admin;
+    GRANT EXECUTE ON FUNCTION public.on_auth_identity_sync_account() TO supabase_auth_admin;
+  END IF;
+END $$;
+
 -- Table 2: Optional public identity separated strictly from private auth data
 CREATE TABLE IF NOT EXISTS public.public_profiles (
   account_id           uuid PRIMARY KEY REFERENCES public.accounts(id) ON DELETE RESTRICT,

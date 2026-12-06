@@ -26,7 +26,7 @@ const EXPECTED_20_TABLES = [
   'essential_notifications',
 ].sort();
 
-describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Zero Vídeo/Bunny, IA, Analytics, Orbital, PF-03, QR, B/C/E)', () => {
+describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Enums, Manifests/Lockfiles, Zero Vídeo/Bunny, IA, Analytics, Orbital, PF-03, QR, B/C/E)', () => {
   let db: LocalSupabaseDb;
 
   beforeAll(async () => {
@@ -45,7 +45,6 @@ describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Zero Vídeo/B
     );
     expect(tables.map((t) => t.tablename)).toEqual(EXPECTED_20_TABLES);
 
-    // Forbidden tables must not exist
     const forbidden = [
       'videos',
       'video_comments',
@@ -63,30 +62,71 @@ describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Zero Vídeo/B
     }
   });
 
-  it('excludes Stage 4 video enum values, Bunny columns, QR columns, and forbidden metric/trial columns', async () => {
-    const contentTypes = await db.asService((q) =>
-      q<{ enumlabel: string }>(
-        `SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'church_content_type'`,
-      ),
-    );
-    expect(contentTypes.map((r) => r.enumlabel)).not.toContain('video');
+  it('enforces exact authorized Stage 1 enums (church_content_type, artist_portfolio_type, moderation_target_type, notification_event_type) and excludes Bunny/QR/metric columns', async () => {
+    const fetchEnumLabels = async (typeName: string) => {
+      const rows = await db.asService((q) =>
+        q<{ enumlabel: string }>(
+          `SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = $1 ORDER BY e.enumlabel`,
+          [typeName],
+        ),
+      );
+      return rows.map((r) => r.enumlabel);
+    };
 
-    const modTargets = await db.asService((q) =>
-      q<{ enumlabel: string }>(
-        `SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'moderation_target_type'`,
-      ),
-    );
-    expect(modTargets.map((r) => r.enumlabel)).not.toContain('video');
-    expect(modTargets.map((r) => r.enumlabel)).not.toContain('video_comment');
+    // Exact consistency check against official Stage 1 scope (zero 'video' / 'video_comment' / 'prayer_request' targets)
+    expect(await fetchEnumLabels('church_content_type')).toEqual([
+      'gallery',
+      'notice',
+      'photo',
+      'text',
+    ]);
 
-    const notifEvents = await db.asService((q) =>
-      q<{ enumlabel: string }>(
-        `SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'notification_event_type'`,
-      ),
-    );
-    expect(notifEvents.map((r) => r.enumlabel).sort()).toEqual([
+    expect(await fetchEnumLabels('artist_portfolio_type')).toEqual([
+      'declarative_discography',
+      'external_link',
+      'photo',
+      'release',
+    ]);
+
+    expect(await fetchEnumLabels('moderation_target_type')).toEqual([
+      'account',
+      'artist_portfolio_item',
+      'artist_profile',
+      'church',
+      'church_content',
+      'public_profile',
+    ]);
+
+    expect(await fetchEnumLabels('notification_event_type')).toEqual([
       'membership_decided',
       'prayer_response_received',
+    ]);
+
+    expect(await fetchEnumLabels('moderation_report_status')).toEqual([
+      'awaiting_clarification',
+      'closed',
+      'decision_made',
+      'in_review',
+      'received',
+    ]);
+
+    expect(await fetchEnumLabels('moderation_priority')).toEqual([
+      'critical',
+      'high',
+      'low',
+      'normal',
+    ]);
+
+    expect(await fetchEnumLabels('action_verb')).toEqual([
+      'administer',
+      'approve',
+      'create',
+      'edit',
+      'execute',
+      'publish',
+      'read',
+      'remove',
+      'respond',
     ]);
 
     const columns = await db.asService((q) =>
@@ -112,12 +152,49 @@ describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Zero Vídeo/B
     }
   });
 
-  it('has ZERO Bunny Stream, external AI SDK (@google/genai), Analytics, Orbital, PF-03, YouTube, or payment dependencies in Stage 1 code', () => {
-    const stage1Roots = ['supabase/functions', 'supabase/migrations', 'tests/stage1', 'supabase/config.toml'];
-    const files: string[] = [];
+  it('has ZERO prohibited AI, Bunny Stream, Analytics, Orbital, PF-03, YouTube, or payment dependencies across package.json, bun.lock, .env.example, supabase/, src/, and tests/', () => {
+    const rootDir = process.cwd();
 
+    // 1. Inspect package.json (dependencies & devDependencies)
+    const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const allDeps = [
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.devDependencies ?? {}),
+    ];
+    for (const badDepPattern of [
+      /@google\/genai/i,
+      /^openai$/i,
+      /@anthropic-ai/i,
+      /langchain/i,
+      /bunny/i,
+      /stripe/i,
+      /asaas/i,
+      /pagarme/i,
+      /posthog|mixpanel|amplitude/i,
+    ]) {
+      expect(allDeps.filter((d) => badDepPattern.test(d))).toEqual([]);
+    }
+
+    // 2. Inspect bun.lock (and package-lock.json if present) for transitive or lingering AI/video/payment packages
+    const lockPath = path.join(rootDir, 'bun.lock');
+    expect(fs.existsSync(lockPath)).toBe(true);
+    const lockContent = fs.readFileSync(lockPath, 'utf8');
+    expect(lockContent).not.toMatch(/@google\/genai/);
+    expect(lockContent).not.toMatch(/bunnycdn|mediadelivery|stripe|asaas|pagarme/i);
+
+    // 3. Inspect .env.example for forbidden AI / Bunny keys
+    const envExample = fs.readFileSync(path.join(rootDir, '.env.example'), 'utf8');
+    expect(envExample).not.toMatch(/GEMINI_API_KEY|OPENAI_API_KEY|BUNNY_/i);
+
+    // 4. Inspect supabase/, src/, and tests/ source files for forbidden SDK imports/endpoints
+    const scanRoots = ['supabase', 'src', 'tests'];
+    const files: string[] = [];
     const walk = (target: string) => {
-      const full = path.resolve(process.cwd(), target);
+      const full = path.resolve(rootDir, target);
+      if (!fs.existsSync(full)) return;
       const stat = fs.statSync(full);
       if (stat.isDirectory()) {
         for (const entry of fs.readdirSync(full)) {
@@ -127,22 +204,20 @@ describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Zero Vídeo/B
         files.push(full);
       }
     };
-    for (const r of stage1Roots) walk(r);
+    for (const r of scanRoots) walk(r);
 
-    // Check production Edge Functions & migrations specifically for forbidden imports/endpoints
-    const prodFiles = files.filter(
-      (f) => f.includes(`${path.sep}supabase${path.sep}`),
-    );
-    for (const pf of prodFiles) {
-      const content = fs.readFileSync(pf, 'utf8');
+    for (const file of files) {
+      // Skip checking this test file's own regex literal strings
+      if (file.endsWith('07-negative-scope-verification.test.ts')) continue;
+      const content = fs.readFileSync(file, 'utf8');
       expect(content).not.toMatch(/@google\/genai/);
       expect(content).not.toMatch(/bunnycdn|mediadelivery\.net|video\.bunnycdn/i);
       expect(content).not.toMatch(/googleapis\.com\/youtube/i);
       expect(content).not.toMatch(/stripe|asaas|pagarme/i);
     }
 
-    // Confirm no Stage 4 video upload Edge Function directory exists
-    const funcDirs = fs.readdirSync(path.resolve(process.cwd(), 'supabase/functions'));
+    // 5. Confirm strictly Stage 1 Edge Functions exist
+    const funcDirs = fs.readdirSync(path.join(rootDir, 'supabase/functions'));
     expect(funcDirs.sort()).toEqual([
       '_shared',
       'admin-gateway',

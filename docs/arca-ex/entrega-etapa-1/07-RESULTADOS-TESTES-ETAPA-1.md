@@ -1,77 +1,77 @@
-# 07 — Resultados Reais da Execução dos Testes da Etapa 1 e Correções Aplicadas
+# 07 — Resultados Reais dos Testes da Etapa 1 e Registro de Correções da Auditoria
 
-## 1. Verificações Executadas e Resultados Finais (06/12/2026)
+## 1. Comandos Executados e Resultados Obtidos (06/12/2026)
 
-| Verificação | Comando Executado | Resultado Real Obtido |
-|---|---|---|
-| **Suítes Etapa 1 (PostgreSQL 19 `PGlite` + Edge Handlers)** | `npx vitest run tests/stage1 --reporter=verbose` | **`7 passed (7)` suítes, `32 passed (32)` casos de teste, exit code `0`** |
-| **Checagem TypeScript Estrita** | `npm run lint` (`tsc --noEmit`) | **Exit code `0` (0 erros)** |
-| **Build de Compilação** | `npm run build` (`vite build`) | **Build concluído sem erros** |
-| **Auditoria de Dependências** | `bun audit` | **`0` vulnerabilidades em `278` pacotes** |
-
----
-
-## 2. Detalhamento das 7 Suítes Obrigatórias (32 Testes Aprovados)
-
-### Suíte 1 — `tests/stage1/01-canonical-14-links.test.ts` (7/7 aprovados)
-1. `validates links 1-14 positively when all 14 criteria match via auth.uid()` — **PASSED**
-2. `Elo 1 & 2 (Pessoa / Conta): denies anon (NULL auth.uid()), unverified account, and outsider` — **PASSED**
-3. `Elo 3 (Perfil) & Elo 4 (Vínculo): blocks invalid profile type (visitor/artist) and non-active membership` — **PASSED**
-4. `Elos 5-10 (Cargo, Ministério, Unidade, Recurso, Permissão, Ação): isolates every dimension strictly` — **PASSED**
-5. `Elos 11-13 (Dados acessíveis, Escopo, Contexto): blocks pastoral_only tier, church-wide scope, and wrong context_type` — **PASSED**
-6. `end-to-end RLS on prayer_requests hides pastoral_only, other ministry, and other unit rows from ministry-scoped leader` — **PASSED**
-7. `Elo 14 (Período) & Default Deny: blocks expired valid_until, revoked_at, and disabled permission` — **PASSED**
-
-### Suíte 2 — `tests/stage1/02-church-isolation-and-realtime-revocation.test.ts` (2/2 aprovados)
-1. `isolates Church A authority strictly from Church B even with active membership in both` — **PASSED**
-2. `ADR-002: blocks immediately when role, permission, or membership is revoked even with unexpired old JWT claims` — **PASSED**
-
-### Suíte 3 — `tests/stage1/03-mandatory-membership-for-prayer.test.ts` (7/7 aprovados)
-1. `blocks user with NO membership from sending prayer request without creating residual membership or prayer` — **PASSED**
-2. `blocks pending membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED**
-3. `blocks rejected membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED**
-4. `blocks ended_by_user membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED**
-5. `blocks removed_by_church membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED**
-6. `blocks blocked membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED**
-7. `prevents self-approval of membership (manual approval required in Plano Básico) and allows active membership prayer + idempotent response notification` — **PASSED**
-
-### Suíte 4 — `tests/stage1/04-moderation-and-artist-integrity.test.ts` (4/4 aprovados)
-1. `OBS-10: blocks artist self-promotion of operational_tier or verification_status` — **PASSED**
-2. `ADR-003: isolated report does NOT auto-remove target content/profile` — **PASSED**
-3. `ADR-003: hides reporter_account_id from reported author at privilege, RLS, and view layers` — **PASSED**
-4. `ADR-003: blocks reported author from deciding, deleting, or closing own report; allows controlled clarification only in awaiting_clarification` — **PASSED**
-
-### Suíte 5 — `tests/stage1/05-mobile-admin-separation-and-google-obs38.test.ts` (4/4 aprovados)
-1. `rejects mobile capability token with 403 Forbidden on admin, sovereign, and financial routes (even with desktop User-Agent)` — **PASSED**
-2. `enforces Stage 1 Edge & Auth recovery rate limiting (429 Too Many Requests)` — **PASSED**
-3. `OBS-38: blocks local password creation/recovery for Google-only accounts, prevents enumeration, and preserves person_ref & zero cargo transfer` — **PASSED**
-4. `rejects out-of-scope Stage 4 notification events on Stage 1 notification dispatcher` — **PASSED**
-
-### Suíte 6 — `tests/stage1/06-data-protection-audit-and-d04.test.ts` (5/5 aprovados)
-1. `blocks private auth_email and auth_phone from anon, other users, and public directory views` — **PASSED**
-2. `prevents secrets, tokens, or passwords from ever entering security_audit_logs` — **PASSED**
-3. `ADR-004: hides public follower counts and limits operational counters strictly to sovereign web_admin + aal2` — **PASSED**
-4. `OBS-24 LGPD: close_my_account revokes access, scrubs private PII, and hides public profile` — **PASSED**
-5. `isolates personal user_blocks strictly to the blocker account` — **PASSED**
-
-### Suíte 7 — `tests/stage1/07-negative-scope-verification.test.ts` (3/3 aprovados)
-1. `contains strictly the 20 authorized Stage 1 tables and ZERO Stage 4 or B/C/E tables` — **PASSED**
-2. `excludes Stage 4 video enum values, Bunny columns, QR columns, and forbidden metric/trial columns` — **PASSED**
-3. `has ZERO Bunny Stream, external AI SDK (@google/genai), Analytics, Orbital, PF-03, YouTube, or payment dependencies in Stage 1 code` — **PASSED**
+| Verificação | Tipo de Ambiente | Comando Executado | Resultado Real |
+|---|---|---|---|
+| **Suítes Etapa 1 (`01` a `07`)** | PostgreSQL 19 embarcado (`PGlite`) + Handlers Edge + Loopback HTTP Node + Verificação Estática | `npx vitest run tests/stage1 --reporter=verbose` | **`7 passed (7)` suítes, `35 passed (35)` testes, exit code `0`** |
+| **Checagem TypeScript** | Estático (`tsc`) | `npm run lint` (`tsc --noEmit`) | **Exit code `0` (`0` erros)** |
+| **Build do Projeto** | Estático / Bundler (`vite`) | `npm run build` (`vite build`) | **Build concluído sem erros** |
+| **Auditoria de Dependências** | Lockfile `bun.lock` (`bun`) | `bun audit` | **`0` vulnerabilidades em `242` pacotes** *(após remoção de `@google/genai`)* |
+| **GoTrue / Google OAuth / MFA ao vivo / Deno CLI / Supabase Cloud** | Runtime externo real | *Não executado neste sandbox* | **Pendente de infraestrutura Supabase real** (explicitamente separado das evidências locais) |
 
 ---
 
-## 3. Falhas Reais Identificadas e Corrigidas Durante a Bateria de Testes
+## 2. Detalhamento das 7 Suítes por Tipo de Execução (`35/35` Aprovados)
 
-1. **Erro `permission denied for table accounts` dentro de triggers `000300` e `000600`:**
-   - *Causa:* triggers `guard_churches_privileged_fields`, `guard_artist_no_self_promotion` e `guard_moderation_reports_integrity` rodavam como `SECURITY INVOKER` sob role `authenticated` consultando `public.accounts.is_sovereign_admin`, que foi corretamente revogada de `authenticated`.
-   - *Correção:* `is_active_account()` e `is_sovereign_admin()` (`SECURITY DEFINER`) foram disponibilizadas antes na migração `000200` e os triggers passaram a invocar `public.is_sovereign_admin()` sem leitura direta de `accounts`.
-2. **Bootstrap de fundação de igreja vs trava de vínculo `pending` (`000900`):**
-   - *Causa:* como `church_memberships` bloqueia inserção direta não-`pending` pelo cliente e `churches_update_authorized` exige `authorize_14_links`, um fundador recém-criado precisava de inicialização atômica da sua cadeia de 14 elos apenas na igreja criada.
-   - *Correção:* criação do trigger `trg_churches_bootstrap_founder` (`bootstrap_church_founder_governance()`) em `000900`, garantindo que até o fundador passe pela cadeia completa dos 14 elos e obedeça à revogação em tempo real (`ADR-002`).
-3. **Aserção do comportamento real de RLS em `UPDATE` não autorizado (`04-moderation-and-artist-integrity.test.ts`):**
-   - *Causa:* o PostgreSQL aplica o filtro `USING (public.is_sovereign_admin())` da política `moderation_reports_update_sovereign_only` antes de disparar triggers `BEFORE UPDATE`, resultando em `0` linhas afetadas (`[]`) em vez de exceção do trigger.
-   - *Correção:* o teste passou a validar explicitamente `0` linhas retornadas no `UPDATE` **e** permanência de `status = 'received'` na view do autor.
-4. **Falso positivo de regex em verificação negativa (`06-data-protection-audit-and-d04.test.ts`):**
-   - *Causa:* o regex `/count/` casou acidentalmente com a coluna pública legítima `country` em `public_churches_directory_view`.
-   - *Correção:* ajuste do regex para `/\b(count|views|followers|likes|metrics)\b|_count/i`.
+### Suíte 1 — `tests/stage1/01-canonical-14-links.test.ts` (`7/7` — `PGlite / PostgreSQL 19 real`)
+1. `validates links 1-14 positively when all 14 criteria match via auth.uid()` — **PASSED** (`PGlite`)
+2. `Elo 1 & 2 (Pessoa / Conta): denies anon (NULL auth.uid()), unverified account, and outsider` — **PASSED** (`PGlite`)
+3. `Elo 3 (Perfil) & Elo 4 (Vínculo): blocks invalid profile type (visitor/artist) and non-active membership` — **PASSED** (`PGlite`)
+4. `Elos 5-10 (Cargo, Ministério, Unidade, Recurso, Permissão, Ação): isolates every dimension strictly` — **PASSED** (`PGlite`)
+5. `Elos 11-13 (Dados acessíveis, Escopo, Contexto): blocks pastoral_only tier, church-wide scope, and wrong context_type` — **PASSED** (`PGlite`)
+6. `end-to-end RLS on prayer_requests hides pastoral_only, other ministry, and other unit rows from ministry-scoped leader` — **PASSED** (`PGlite`)
+7. `Elo 14 (Período) & Default Deny: blocks expired valid_until, revoked_at, and disabled permission` — **PASSED** (`PGlite`)
+
+### Suíte 2 — `tests/stage1/02-church-isolation-and-realtime-revocation.test.ts` (`2/2` — `PGlite / PostgreSQL 19 real`)
+1. `isolates Church A authority strictly from Church B even with active membership in both` — **PASSED** (`PGlite`)
+2. `ADR-002: blocks immediately when role, permission, or membership is revoked even with unexpired old JWT claims` — **PASSED** (`PGlite`)
+
+### Suíte 3 — `tests/stage1/03-mandatory-membership-for-prayer.test.ts` (`7/7` — `PGlite / PostgreSQL 19 real`)
+1. `blocks user with NO membership from sending prayer request without creating residual membership or prayer` — **PASSED** (`PGlite`)
+2. `blocks pending membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED** (`PGlite`)
+3. `blocks rejected membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED** (`PGlite`)
+4. `blocks ended_by_user membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED** (`PGlite`)
+5. `blocks removed_by_church membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED** (`PGlite`)
+6. `blocks blocked membership from creating prayer requests (OBS-03 / OBS-36)` — **PASSED** (`PGlite`)
+7. `prevents self-approval of membership (manual approval required in Plano Básico) and allows active membership prayer + idempotent response notification` — **PASSED** (`PGlite`)
+
+### Suíte 4 — `tests/stage1/04-moderation-and-artist-integrity.test.ts` (`4/4` — `PGlite / PostgreSQL 19 real`)
+1. `OBS-10: blocks artist self-promotion of operational_tier or verification_status` — **PASSED** (`PGlite`)
+2. `ADR-003: isolated report does NOT auto-remove target content/profile` — **PASSED** (`PGlite`)
+3. `ADR-003: hides reporter_account_id from reported author at privilege, RLS, and view layers` — **PASSED** (`PGlite`)
+4. `ADR-003: blocks reported author from deciding, deleting, or closing own report; allows controlled clarification only in awaiting_clarification` — **PASSED** (`PGlite`)
+
+### Suíte 5 — `tests/stage1/05-mobile-admin-separation-and-google-obs38.test.ts` (`7/7` — `PGlite` + `Edge Handlers` + `HTTP Loopback Node`)
+1. `automatically syncs auth.users & auth.identities -> public.accounts preserving person_ref 1:1 and blocking unverified OAuth/duplicates` — **PASSED** (`PGlite` executando DML sob role `supabase_auth_admin` sem chamada manual do harness)
+2. `validates JWT signature, expiry, iss, aud, and capability-audience binding (positive and negative mobile/web_admin tests)` — **PASSED** (`Edge Security Core`)
+3. `rejects mobile capability with 403, enforces web_admin+aal2 on sovereign/admin gateways, and rejects invalid iss/aud with 401` — **PASSED** (`Edge Handler` + `PGlite`)
+4. `executes Edge Function entrypoints over local HTTP loopback, fails closed without env (503), and verifies Deno.serve hook` — **PASSED** (`HTTP Loopback Node 127.0.0.1` + `PGlite` + simulação `globalThis.Deno.serve`)
+5. `enforces Stage 1 Edge & Auth recovery rate limiting (429 Too Many Requests)` — **PASSED** (`Edge Handler`)
+6. `OBS-38: automatically blocks parallel local password on Google-only identity insert, prevents enumeration, and blocks duplicate email split` — **PASSED** (`PGlite` triggers automáticos + `Edge Handler`)
+7. `rejects mobile capability (403) and Stage 4 notification events (403) on Stage 1 notification dispatcher` — **PASSED** (`Edge Handler`)
+
+### Suíte 6 — `tests/stage1/06-data-protection-audit-and-d04.test.ts` (`5/5` — `PGlite / PostgreSQL 19 real` + `Edge Sanitizador`)
+1. `blocks private auth_email and auth_phone from anon, other users, and public directory views` — **PASSED** (`PGlite`)
+2. `prevents secrets, tokens, or passwords from ever entering security_audit_logs` — **PASSED** (`PGlite` + `Edge Sanitizador`)
+3. `ADR-004: hides public follower counts and limits operational counters strictly to sovereign web_admin + aal2` — **PASSED** (`PGlite`)
+4. `OBS-24 LGPD: close_my_account revokes access, scrubs private PII, and hides public profile` — **PASSED** (`PGlite`)
+5. `isolates personal user_blocks strictly to the blocker account` — **PASSED** (`PGlite`)
+
+### Suíte 7 — `tests/stage1/07-negative-scope-verification.test.ts` (`3/3` — `PGlite Schema` + `Manifests/Lockfile/Código`)
+1. `contains strictly the 20 authorized Stage 1 tables and ZERO Stage 4 or B/C/E tables` — **PASSED** (`PGlite`)
+2. `enforces exact authorized Stage 1 enums (church_content_type, artist_portfolio_type, moderation_target_type, notification_event_type) and excludes Bunny/QR/metric columns` — **PASSED** (`PGlite`)
+3. `has ZERO prohibited AI, Bunny Stream, Analytics, Orbital, PF-03, YouTube, or payment dependencies across package.json, bun.lock, .env.example, supabase/, src/, and tests/` — **PASSED** (`Estático / Manifests & Lockfile`)
+
+---
+
+## 3. Correções Aplicadas Nesta Rodada de Auditoria Independente
+
+| # | Ponto da Auditoria | Correção Aplicada | Arquivos Alterados |
+|---|---|---|---|
+| **1** | **Integração automática `Auth → accounts`** | Criação dos triggers automáticos `trg_auth_users_sync_account` (`auth.users`) e `trg_auth_identities_sync_account` (`auth.identities`) em `SECURITY DEFINER`, com permissões restritas a `service_role` e `supabase_auth_admin`; remoção da chamada manual `sync_auth_user_to_account` do harness de testes e inclusão de prova automática completa em Teste 5. | `supabase/migrations/20261206000200_*.sql`, `20261206000700_*.sql`, `tests/helpers/supabase_local_harness.ts`, `tests/stage1/05-*.test.ts` |
+| **2** | **Validação efetiva de JWT (`iss`, `aud`, `capability`)** | Obrigatoriedade de `iss` (`ARKA_JWT_ISSUER`), `aud` (`ARKA_MOBILE_AUDIENCE` / `ARKA_ADMIN_AUDIENCE`) e ligação estrita `capability ↔ aud` em `verifyHs256Jwt` e `assertRouteCapability`; propagação em `admin-gateway` e `essential-notifications-dispatch`; testes positivos e negativos para `mobile` e `web_admin`. | `supabase/functions/_shared/security.ts`, `admin-gateway/index.ts`, `essential-notifications-dispatch/index.ts`, `tests/stage1/05-*.test.ts` |
+| **3** | **Remoção de `@google/genai` e verificação de manifests/lockfile** | Remoção de `@google/genai` do `package.json`, regeneração do `bun.lock` (`278 → 242` pacotes), limpeza de `GEMINI_API_KEY` em `.env.example`, e ampliação do Teste 7 para varrer `package.json`, `bun.lock`, `.env.example`, `src/`, `supabase/` e `tests/`. | `package.json`, `bun.lock`, `.env.example`, `tests/stage1/07-*.test.ts` |
+| **4** | **Consistência exata dos enums** | Alinhamento completo de documentação e testes com os 16 enums reais de `000100` (`church_content_type`, `artist_portfolio_type`, `moderation_target_type`, `action_verb`, etc.) + asserção exata dos rótulos permitidos no Teste 7. | `tests/stage1/07-*.test.ts`, `docs/arca-ex/entrega-etapa-1/{01,02,05}-*.md` |
+| **5** | **Entrypoints executáveis + `Deno.serve`** | Adição de `create*DepsFromEnv()`, `create*Entrypoint()` (fail-closed `503` sem env) e registro automático `registerDenoServe(...)` (`Deno.serve`) nas 3 Edge Functions + testes reais em HTTP loopback (`127.0.0.1`) e simulação do hook `Deno.serve`. | `supabase/functions/{_shared/security.ts, admin-gateway/index.ts, auth-recovery/index.ts, essential-notifications-dispatch/index.ts}`, `tests/stage1/05-*.test.ts` |
+| **6** | **Documentação, evidências e divergência Git** | Esclarecimento da divergência `9864d1c` vs `a4ad76d`, distinção explícita entre `PGlite`, handlers Edge, loopback HTTP local e verificações não executadas (GoTrue/OAuth/MFA ao vivo, `deno` CLI, Supabase remoto). | `docs/arca-ex/08-PLANO-CONSTRUCAO-ETAPAS.md`, `docs/arca-ex/entrega-etapa-1/{00,01,02,03,05,06,07}-*.md` |

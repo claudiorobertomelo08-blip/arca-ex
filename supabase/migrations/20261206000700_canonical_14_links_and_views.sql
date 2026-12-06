@@ -323,8 +323,10 @@ REVOKE ALL ON FUNCTION public.is_sovereign_admin() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.has_active_church_membership(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_blocked_between(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.authorize_14_links(text, uuid, uuid, uuid, text, text, text, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.sync_auth_user_to_account(uuid, text, boolean, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.can_use_local_password_recovery(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.sync_auth_user_to_account(uuid, text, boolean, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.on_auth_user_sync_account() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.on_auth_identity_sync_account() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.can_use_local_password_recovery(uuid) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.is_active_account() TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.is_sovereign_admin() TO authenticated, service_role;
@@ -332,4 +334,6 @@ GRANT EXECUTE ON FUNCTION public.has_active_church_membership(uuid) TO authentic
 GRANT EXECUTE ON FUNCTION public.is_blocked_between(uuid, uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.authorize_14_links(text, uuid, uuid, uuid, text, text, text, text, text, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.sync_auth_user_to_account(uuid, text, boolean, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.on_auth_user_sync_account() TO service_role;
+GRANT EXECUTE ON FUNCTION public.on_auth_identity_sync_account() TO service_role;
 GRANT EXECUTE ON FUNCTION public.can_use_local_password_recovery(uuid) TO service_role;

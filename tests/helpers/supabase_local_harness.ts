@@ -34,16 +34,21 @@ const LOCAL_AUTH_BOOTSTRAP_SQL = `
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
       CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin') THEN
+      CREATE ROLE supabase_auth_admin NOLOGIN NOINHERIT;
+    END IF;
   END $$;
 
   CREATE SCHEMA IF NOT EXISTS auth;
-  GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+  GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role, supabase_auth_admin;
   GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
   CREATE TABLE IF NOT EXISTS auth.users (
     id uuid PRIMARY KEY,
     email text NOT NULL,
+    phone text NULL,
     email_confirmed_at timestamptz NULL,
+    raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at timestamptz NOT NULL DEFAULT now()
   );
 
@@ -52,11 +57,12 @@ const LOCAL_AUTH_BOOTSTRAP_SQL = `
     user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     provider text NOT NULL,
     provider_id text NOT NULL,
+    identity_data jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (user_id, provider)
   );
 
-  GRANT ALL ON ALL TABLES IN SCHEMA auth TO service_role;
+  GRANT ALL ON ALL TABLES IN SCHEMA auth TO service_role, supabase_auth_admin;
 
   CREATE OR REPLACE FUNCTION auth.uid()
   RETURNS uuid
@@ -129,6 +135,8 @@ export async function createStage1TestDb(): Promise<LocalSupabaseDb> {
     close: async () => {
       await pg.close();
     },
+    // Inserts strictly into auth.users + auth.identities; public.accounts is synced
+    // AUTOMATICALLY by PostgreSQL triggers trg_auth_users_sync_account & trg_auth_identities_sync_account.
     createAuthUser: async ({
       id,
       email,
@@ -138,20 +146,22 @@ export async function createStage1TestDb(): Promise<LocalSupabaseDb> {
       isSovereignAdmin = false,
     }) => {
       await pg.query(
-        `INSERT INTO auth.users (id, email, email_confirmed_at)
-         VALUES ($1, $2, $3)
+        `INSERT INTO auth.users (id, email, email_confirmed_at, phone, raw_app_meta_data)
+         VALUES ($1, $2, $3, $4, $5::jsonb)
          ON CONFLICT (id) DO NOTHING`,
-        [id, email, emailVerified ? new Date().toISOString() : null],
+        [
+          id,
+          email,
+          emailVerified ? new Date().toISOString() : null,
+          phone,
+          JSON.stringify({ provider, providers: [provider] }),
+        ],
       );
       await pg.query(
-        `INSERT INTO auth.identities (user_id, provider, provider_id)
-         VALUES ($1, $2, $3)
+        `INSERT INTO auth.identities (user_id, provider, provider_id, identity_data)
+         VALUES ($1, $2, $3, $4::jsonb)
          ON CONFLICT (user_id, provider) DO NOTHING`,
-        [id, provider, `${provider}:${id}`],
-      );
-      await pg.query(
-        `SELECT public.sync_auth_user_to_account($1::uuid, $2::text, $3::boolean, $4::text, $5::text)`,
-        [id, email, emailVerified, provider, phone],
+        [id, provider, `${provider}:${id}`, JSON.stringify({ email, email_verified: emailVerified })],
       );
       if (isSovereignAdmin) {
         await pg.query(`UPDATE public.accounts SET is_sovereign_admin = true WHERE id = $1`, [id]);
