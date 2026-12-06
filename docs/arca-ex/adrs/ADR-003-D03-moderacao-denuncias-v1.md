@@ -20,11 +20,11 @@ Fica formalmente aprovada a **Alternativa B** com a seguinte política operacion
 - **A identidade do denunciante não será revelada ao autor.**
 - **Uma denúncia isolada não provocará remoção automática de conteúdo.**
 
-### 2.2 Prioridades e Metas Iniciais para Primeira Análise
-- **Crítica:** até **2 horas**.
-- **Alta:** até **24 horas**.
-- **Normal:** até **3 dias úteis**.
-- **Baixa:** até **5 dias úteis**.
+### 2.2 Prioridades, Exemplos Orientativos e Metas Iniciais para Primeira Análise
+- **Crítica:** até **2 horas** — *exemplos orientativos para classificação: ameaças, risco imediato à segurança ou exposição grave de dados pessoais.*
+- **Alta:** até **24 horas** — *exemplos orientativos para classificação: assédio grave, conteúdo perigoso ou violação séria.*
+- **Normal:** até **3 dias úteis** — *exemplos orientativos para classificação: ofensas, spam e conteúdo inadequado.*
+- **Baixa:** até **5 dias úteis** — *exemplos orientativos para classificação: problemas menores e conflitos de regras.*
 - **Ressalva explícita obrigatória:** estes prazos são **metas operacionais**, **não garantias de atendimento ininterrupto**. Toda documentação técnica e operacional deve explicitar essa distinção.
 
 ### 2.3 Sanções Proporcionais e Medidas Preventivas
@@ -35,6 +35,7 @@ Fica formalmente aprovada a **Alternativa B** com a seguinte política operacion
 5. Suspensão temporária da conta.
 6. Suspensão definitiva em casos graves ou reincidência comprovada.
 - A administração central poderá adotar **medidas preventivas imediatas** em situações graves.
+- *(Nota de precisão: a duração exata das restrições e suspensões temporárias e a existência, condições e procedimento de contestação ou revisão de sanções permanecem como pendências de definição futura na Seção 4, sem fixação de prazos por decisão técnica neste documento.)*
 
 ### 2.4 Acompanhamento e Auditoria
 - Ciclo canônico de estados da denúncia:
@@ -54,6 +55,14 @@ Fica formalmente aprovada a **Alternativa B** com a seguinte política operacion
 - **Separação preservada:** `D-03` trata exclusivamente de moderação humana e auditoria; nenhuma funcionalidade de IA autônoma de moderação ou de `Busca PF-03` entra na V1.
 
 ## 4. Riscos, Dependências e Pontos em Aberto
+
+### 4.1 Pendências de Definição Futura (Sem Fixação Técnica de Prazos ou Regras)
+Permanecem expressamente registrados como pontos de definição futura pelo fundador (sendo proibido inventar regras ou fixar prazos por decisão técnica unilateral na implementação):
+1. **Duração exata das restrições temporárias** *(sanção 4 — restrição temporária de publicação ou comentários)*.
+2. **Duração exata das suspensões temporárias** *(sanção 5 — suspensão temporária da conta)*.
+3. **Existência, condições e procedimento de contestação ou revisão de sanções.**
+
+### 4.2 Riscos e Dependências Operacionais
 - **Capacidade operacional nas metas de 2h / 24h:** como a moderação delegada a equipe futura permanece em **Categoria B** (`OBS-27` — apenas proprietário modera no lançamento), há risco operacional de atendimento nas metas `Crítica (2h)` e `Alta (24h)` caso haja pico de denúncias; reforça-se que os prazos são **metas operacionais**, não garantias de SLA ininterrupto.
 - **Dependência para vídeos/comentários:** a parte da Alternativa B específica de vídeos e comentários aguarda destravamento do **Portão Pré-Mídia (`D-05` + `PF-01`)** antes da Etapa 4.
 - **Termos de uso e comunicação ao usuário:** textos de interface e termos mínimos deverão refletir explicitamente que os prazos são metas operacionais, nunca promessa de plantão 24/7.
