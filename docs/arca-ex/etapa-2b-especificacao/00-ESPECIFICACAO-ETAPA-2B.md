@@ -24,6 +24,7 @@
 | [`03-MATRIZ-ESTADOS-PUBLICACAO-IGREJAS.md`](./03-MATRIZ-ESTADOS-PUBLICACAO-IGREJAS.md) | Matriz de estados (`verified`, `pending`, `rejected`, `deleted_at`) × HTTP × SEO/Google × `sitemap` × QR |
 | [`04-MATRIZ-COMPORTAMENTO-QR-CODE.md`](./04-MATRIZ-COMPORTAMENTO-QR-CODE.md) | Matriz de comportamento do QR Code individual, downloads (`PNG`/`SVG`), slug antigo, desativação e permissões |
 | [`05-REGISTRO-DECISOES-PENDENTES-E2B.md`](./05-REGISTRO-DECISOES-PENDENTES-E2B.md) | Registro consolidado das decisões da Etapa 2B (`D2B-01` a `D2B-09`), histórico `[Superado]` e pendências abertas (`D2B-01` domínio/DNS e `D2B-06` Etapa 4) |
+| [`etapa-2b-preparacao/00-RESUMO-EXECUTIVO-E-DIAGNOSTICO-E2B.md`](../etapa-2b-preparacao/00-RESUMO-EXECUTIVO-E-DIAGNOSTICO-E2B.md) | **Fase Preparatória da Etapa 2B:** diagnóstico real no código/SQL, matriz de 24 dependências, mapa de integração, arquitetura, contratos propostos, plano em blocos `B1..B7`, limitações e decisões pendentes |
 
 ---
 
