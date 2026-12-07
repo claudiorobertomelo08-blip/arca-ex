@@ -38,7 +38,7 @@
 5. **Itens Estritamente Fora da V1:**
    - **`Busca PF-03` (Observador de Uso e Segurança):** expressamente mantido **fora da V1** sem autorização específica (`D-03`).
    - **`GX Analytics Engine`, métricas de igreja/artista e contagens públicas:** mantidos bloqueados/ocultos na V1 (`D-04`, Categoria B).
-   - **Vínculo silencioso sem confirmação, concessão de cargos/permissões via QR Code ou auto-aprovação fora de convite autorizado:** permanecem **PROIBIDOS** (`OBS-02`/`OBS-26`, Categoria E). *(Conforme `ADR-002 Rev.1`, QR Code e endereço de convite criam apenas vínculo **`active` básico** mediante confirmação expressa da pessoa).*
+   - **Vínculo silencioso sem confirmação, concessão de cargos/permissões via QR Code ou auto-aprovação fora de convite autorizado:** permanecem **PROIBIDOS** (Categoria E). *(A vedação absoluta anterior de `06/12/2026` baseada em `OBS-02`/`OBS-26` permanece apenas como **histórico superado**: pela regra vigente aprovada em Categoria A na `ADR-002 Rev.1`, convite válido por QR Code ou link + autenticação + confirmação expressa criam automaticamente vínculo **`active` básico**).*
    - **Bloco `D2` (`GX Orbital`), Bloco `D3` (`GX IA EX` + `Motores §13.6`), Busca Externa YouTube/IA, Plano Premium/Pagamentos/VAST/Booster/Rádio Online:** fora da V1.
 
 ---
