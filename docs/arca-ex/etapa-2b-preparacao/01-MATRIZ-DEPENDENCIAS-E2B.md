@@ -26,17 +26,17 @@
 
 ### Grupo A — Dependências `Bloqueadora`
 
-#### `DEP-01` — Suporte a `capability = 'web_consumer'` e paridade institucional sem abrir Painel Soberano (`D2B-03`, `D2B-05`)
-- **Classificação:** **`Bloqueadora`** *(para implementação dos blocos autenticados Web/PWA)*
-- **Situação atual:** O núcleo compartilhado de segurança aceita apenas `'mobile'` e `'web_admin'`, rejeitando tokens `'web_consumer'` na verificação JWT e classificando toda rota `/api/admin/*` como exclusiva de `'web_admin'`. Além disso, `essential-notifications-dispatch` exige `'web_admin'`.
+#### `DEP-01` — Suporte a `capability = 'web_consumer'` e paridade institucional (`mobile` e `web_consumer`) sem abrir Painel Soberano (`D2B-03`, `D2B-05`)
+- **Classificação:** **`Bloqueadora`** *(para implementação dos blocos autenticados Web/PWA e contratos compartilhados)*
+- **Situação atual:** O núcleo compartilhado de segurança aceita apenas `'mobile'` e `'web_admin'`, rejeitando tokens `'web_consumer'` na verificação JWT e classificando toda rota administrativa de igreja apenas sob `/api/admin/*` como exclusiva de `'web_admin'`, bloqueando também `'mobile'` de gerir a própria igreja mesmo quando autorizado pelos `14 elos`.
 - **Evidência encontrada no repositório:**
   - `supabase/functions/_shared/security.ts:10` (`export type ClientCapability = 'mobile' | 'web_admin'`), `:253-268` (`isAudienceValidForCapability`), `:365` (`verifyHs256Jwt` lança `INVALID_CAPABILITY_CLAIM`), `:376-429` (`assertRouteCapability`).
   - `supabase/functions/essential-notifications-dispatch/index.ts:83` (`assertRouteCapability(claims, 'web_admin', jwtConfig)`).
   - `src/server/stage2/router.ts:124` (`classifyStage2Route` retorna `'web_admin'` para `/api/admin*`).
-- **Risco de não resolver:** Ou o PWA não consegue autenticar usuários/gestores com token próprio (`INVALID_CAPABILITY_CLAIM`), ou alguém tentando contornar acaba emitindo `web_admin` para o portal público ou removendo a trava de `mobile -> 403`, violando `ADR-001 Rev.1` e `D2B-05`.
-- **Solução técnica proposta:** Estender `ClientCapability` para `'mobile' | 'web_consumer' | 'web_admin'`, adicionar `webConsumerAudience` (`'arka_web_consumer'`) em `JwtValidationConfig` (exigindo correspondência exclusiva de audiência), criar classe de rota para gestão institucional da própria igreja que aceite `web_admin` ou `web_consumer` subordinados no PostgreSQL a `authorize_14_links` + `p_context_church_id`, e manter `'sovereign'` e `'financial'` estritamente restritas a `web_admin` + `aal2` (`403` para `web_consumer` e `mobile`). Preservar RPCs SQL `SECURITY DEFINER` como caminho oficial de enfileiramento de notificações quando disparadas pelo PWA.
-- **Arquivos e módulos envolvidos:** `supabase/functions/_shared/security.ts`, `supabase/functions/admin-gateway/index.ts`, `supabase/functions/essential-notifications-dispatch/index.ts`, `src/server/stage2/crypto.ts`, `src/server/stage2/router.ts`, futuro `src/server/stage2b/*`, `.env.example`, `src/types/stage2.ts`.
-- **Critério objetivo de conclusão:** Tokens `'web_consumer'` validam assinatura/audiência no servidor; gestor autorizado da Igreja A com token `web_consumer` administra a Igreja A (`200/201`) e recebe `403` na Igreja B ou em `/api/sovereign/*`; tokens `'mobile'` continuam recebendo `403` em toda rota admin/sovereign/financial e todos os testes de regressão Etapas 1–2 continuam 100% verdes.
+- **Risco de não resolver:** Ou o PWA não consegue autenticar usuários/gestores com token próprio (`INVALID_CAPABILITY_CLAIM`), ou o aplicativo Expo (`mobile`) fica indevidamente impedido de exercer gestão institucional legítima da própria igreja em contradição com `D2B-03`, ou alguém tentando contornar acaba emitindo `web_admin` fora da superfície administrativa ou enfraquecendo a trava soberana (`403` para ambos), violando `ADR-001 Rev.1` e `D2B-05`.
+- **Solução técnica proposta:** Estender `ClientCapability` para `'mobile' | 'web_consumer' | 'web_admin'`, adicionar `webConsumerAudience` (`'arka_web_consumer'`) em `JwtValidationConfig` (exigindo correspondência exclusiva de audiência), criar a classe compartilhada **`'church_management'`** (`/api/churches/:churchId/*`) aceitando **`'mobile'`, `'web_consumer'` ou `'web_admin'`** — **sem conceder nenhum privilégio apenas pela capability** e subordinando toda operação em tempo real no PostgreSQL a `auth.uid()` + `has_active_church_membership` + cargo/permissões efetivas (`authorize_14_links`) + `p_context_church_id` (`ADR-002`). Manter a superfície separada `'web_admin'` (`admin.<dominio>`, `/api/admin/*`, `/admin/*`, sessão/MFA admin) restrita a `'web_admin'` (preservando os testes de regressão das Etapas 1 e 2) e manter **`'sovereign'` e `'financial'` estritamente restritas a `'web_admin' + 'aal2'`** (**`403` absoluto para `'mobile'` e `'web_consumer'`**). Preservar RPCs SQL `SECURITY DEFINER` como caminho oficial de enfileiramento de notificações quando disparadas pelo PWA ou Expo.
+- **Arquivos e módulos envolvidos:** `supabase/functions/_shared/security.ts`, `supabase/functions/admin-gateway/index.ts`, `supabase/functions/essential-notifications-dispatch/index.ts`, `src/server/stage2/crypto.ts`, `src/server/stage2/router.ts`, futuro `src/server/shared/churchManagementHandlers.ts`, futuro `src/server/stage2b/*`, `.env.example`, `src/types/stage2.ts`.
+- **Critério objetivo de conclusão:** Tokens `'web_consumer'` validam assinatura/audiência no servidor; gestor autorizado da Igreja A com token **`'mobile'` OU `'web_consumer'`** administra a própria Igreja A (`200/201` em `church_management` após validação de 14 elos + contexto no Postgres), mas ambos recebem `403` na Igreja B, em rotas sem cargo/permissão e em qualquer rota soberana (`/api/sovereign/*`, `/sovereign/*`, `/soberano/*`) ou financeira; rotas exclusivas `'web_admin'` mantêm `403` para canais externos e todos os testes de regressão Etapas 1–2 continuam 100% verdes.
 
 ---
 
@@ -57,31 +57,31 @@
 
 ---
 
-#### `DEP-03` — Schema aditivo para QR Code/convites rotacionáveis e rastreabilidade de origem (`D2B-04`, `D2B-07`, `D2B-09`)
+#### `DEP-03` — Schema aditivo protegido por hash para QR Code/convites rotacionáveis e rastreabilidade sem segredo em texto puro (`D2B-04`, `D2B-07`, `D2B-09`)
 - **Classificação:** **`Bloqueadora`** *(para todo o fluxo de QR Code e convite automático)*
 - **Situação atual:** Não existem tabelas, colunas nem índices para emitir, confirmar, pausar, reativar, rotacionar ou auditar convites institucionais vinculados a `church_uuid`, nem campos de origem e confirmação expressa em `church_memberships`.
 - **Evidência encontrada no repositório:**
   - `supabase/migrations/20261206000300_block2_profiles_churches_artists.sql:9-34` (tabela `churches` sem campos/tabelas de convite).
   - `supabase/migrations/20261206000400_block3_relationships_and_14_links.sql:32-44` (`church_memberships` apenas com `status`, `requested_at`, `decided_at`, `decided_by_account_id`, `ended_at`, `deleted_at`).
-- **Risco de não resolver:** Impossível implementar `D2B-04` (QR por `church_uuid`), `D2B-07` (bloqueio de QR em igreja `pending` ou que perdeu verificação), `D2B-09` (rotação/pausa independente de `accepting_memberships`) e auditoria de origem exigida pela `ADR-002 Rev.1`.
+- **Risco de não resolver:** Impossível implementar `D2B-04` (QR por `church_uuid`), `D2B-07` (bloqueio de QR em igreja `pending` ou que perdeu verificação), `D2B-09` (rotação/pausa independente de `accepting_memberships`) e auditoria segura exigida pela `ADR-002 Rev.1`; além disso, gravar código de convite em texto puro no banco ou em snapshots exporia tokens válidos caso haja leitura administrativa ou despejo parcial.
 - **Solução técnica proposta:** Migração aditiva `20261206001100_*` criando:
-  - Tabela `public.church_invites` com `FORCE RLS` (`id`, `church_id`, `invite_code`, `status` `'active' | 'paused' | 'revoked' | 'rotated'`, `confirmed_by_manager_at`, `confirmed_by_account_id`, `paused_at`, `revoked_at`, `rotated_to_invite_id`, `created_by_account_id`, `created_at`, `updated_at`), índice único parcial `WHERE status = 'active'` (máximo 1 convite ativo por igreja), trigger impedindo criação/reativação quando `churches.verification_status <> 'verified'`;
-  - Colunas aditivas anuláveis/com default em `public.church_memberships`: `membership_source`, `invite_id`, `invite_code_snapshot`, `express_confirmed_at`.
+  - Tabela `public.church_invites` com `FORCE RLS` (`id`, `church_id`, **`invite_code_hash text NOT NULL UNIQUE`** — **sem armazenar segredo em texto puro**, validando via hash criptográfico HMAC/SHA-256 de código aleatório de alta entropia ≥ 128–192 bits —, **`token_prefix text NOT NULL`** apenas para referência visual mascarada, `status` `'active' | 'paused' | 'revoked' | 'rotated'`, `confirmed_by_manager_at`, `confirmed_by_account_id`, `paused_at`, `revoked_at`, `rotated_from_invite_id`, `created_by_account_id`, `created_at`, `updated_at`), índice único parcial `WHERE status = 'active'` (máximo 1 convite ativo por igreja), trigger impedindo criação/reativação quando `churches.verification_status <> 'verified'`;
+  - Colunas aditivas anuláveis/com default em `public.church_memberships`: `membership_source`, `invite_id`, `invite_token_fingerprint` *(apenas referência/hash mascarado — nunca código completo em texto puro)*, `express_confirmed_at`.
 - **Arquivos e módulos envolvidos:** Nova migração aditiva `supabase/migrations/20261206001100_*`, `supabase/migrations/20261206000400` (apenas referência; não alterar).
-- **Critério objetivo de conclusão:** Migração executa limpa em `PGlite` sobre `000100..001000`; tentativa direta ou via RPC de gerar/ativar convite em igreja `pending`/`rejected` falha no PostgreSQL; rotação gera novo código e muda o anterior para `'rotated'` atomicamente.
+- **Critério objetivo de conclusão:** Migração executa limpa em `PGlite` sobre `000100..001000`; nenhum segredo em texto puro existe nas colunas de `church_invites` ou `church_memberships`; tentativa de gerar/ativar convite em igreja `pending`/`rejected` falha no PostgreSQL; pausa, revogação e rotação invalidam imediatamente o hash anterior.
 
 ---
 
-#### `DEP-04` — RPC atômica `accept_church_invite` compatível com `guard_membership_transitions` e regra de reingresso `D2B-08` (`8A`)
+#### `DEP-04` — RPC atômica `accept_church_invite` compatível com `guard_membership_transitions`, comparação em tempo constante e regra `D2B-08` (`8A`)
 - **Classificação:** **`Bloqueadora`** *(para ativação automática segura sem abrir brecha no `INSERT` direto)*
 - **Situação atual:** `guard_membership_transitions()` bloqueia `INSERT status <> 'pending'` por `authenticated`, e `idx_memberships_active_pending_blocked_unique` cobre apenas `('pending','active','blocked')` — deixando `'ended_by_user'`, `'removed_by_church'` e `'rejected'` fora do índice único. Além disso, `guard_membership_transitions` aceita `pending` mesmo em igreja `rejected`.
 - **Evidência encontrada no repositório:**
   - `supabase/migrations/20261206000400_block3_relationships_and_14_links.sql:47-49` (`idx_memberships_active_pending_blocked_unique`), `:62-98` (`guard_membership_transitions`).
   - `supabase/migrations/20261206000800_rls_policies_and_grants.sql:201-218` (`memberships_insert_request_own`, `memberships_update_own_end_or_admin`).
-- **Risco de não resolver:** Sem RPC `SECURITY DEFINER` dedicada: (a) cliente não conseguiria gravar `'active'` mantendo o bloqueio contra `INSERT` forjado; (b) usuário `'removed_by_church'` ou `'rejected'` poderia criar nova linha `'active'` burlando `D2B-08` (`8A`), pois esses status não estão no índice único; (c) reingresso de `'active'` ou `'pending'` causaria erro `unique constraint` ou risco de duplicidade.
-- **Solução técnica proposta:** Criar `public.accept_church_invite(p_church_id uuid, p_invite_code text, p_express_confirmed boolean)` (`SECURITY DEFINER`) com lock transacional (`pg_advisory_xact_lock` na chave `(v_uid, p_church_id)` + `FOR UPDATE`), validando as **5 condições cumulativas (`D2B-07/09`)** e aplicando rigorosamente a tabela de estados **`D2B-08` (`8A`)**; nunca escrever em `membership_role_assignments`; preservar vínculos de outras igrejas; gravar `security_audit_logs`. Reforçar `guard_membership_transitions()` (via `CREATE OR REPLACE` na migração aditiva) para bloquear também solicitação manual em `verification_status = 'rejected'`.
-- **Arquivos e módulos envolvidos:** Nova migração aditiva `supabase/migrations/20261206001100_*`, `src/server/stage2b/*` (futuro), `tests/stage1/03-mandatory-membership-for-prayer.test.ts` (compatibilidade verificada).
-- **Critério objetivo de conclusão:** Matriz completa `D2B-08` (`active`, `blocked`, `removed_by_church`, `rejected`, `pending`, `ended_by_user`, sem histórico), 5 condições cumulativas (`D2B-09`), zero cargos atribuídos e preservação de vínculos de outra igreja comprovados em testes `PGlite` sob `ROLE authenticated`.
+- **Risco de não resolver:** Sem RPC `SECURITY DEFINER` dedicada com comparação segura do hash: (a) cliente não conseguiria gravar `'active'` mantendo o bloqueio contra `INSERT` forjado; (b) usuário `'removed_by_church'` ou `'rejected'` poderia criar nova linha `'active'` burlando `D2B-08` (`8A`); (c) comparação ingênua ou registro do código em erro/auditoria vazaria o segredo.
+- **Solução técnica proposta:** Criar `public.accept_church_invite(p_church_id uuid, p_invite_code_hash text, p_express_confirmed boolean)` (e comparação em tempo constante no servidor Node/Edge via `crypto.timingSafeEqual` antes da RPC ou verificação por hash seguro no SQL) com lock transacional (`pg_advisory_xact_lock` na chave `(v_uid, p_church_id)` + `FOR UPDATE`), validando as **5 condições cumulativas (`D2B-07/09`)** e aplicando rigorosamente a tabela de estados **`D2B-08` (`8A`)**; nunca escrever em `membership_role_assignments`; preservar vínculos de outras igrejas; gravar `security_audit_logs` apenas com `invite_id` e resultado (**nunca** código completo de convite). Reforçar `guard_membership_transitions()` para bloquear também solicitação manual em `verification_status = 'rejected'`.
+- **Arquivos e módulos envolvidos:** Nova migração aditiva `supabase/migrations/20261206001100_*`, `supabase/functions/_shared/security.ts`, `src/server/stage2b/*` (futuro), `tests/stage1/03-mandatory-membership-for-prayer.test.ts` (compatibilidade verificada).
+- **Critério objetivo de conclusão:** Matriz completa `D2B-08`, 5 condições cumulativas (`D2B-09`), comparação segura por hash, zero código de convite em logs/erros/`security_audit_logs`, zero cargos atribuídos e preservação de vínculos de outra igreja comprovados em `PGlite` sob `ROLE authenticated`.
 
 ---
 
@@ -108,22 +108,22 @@
   - `package.json` (sem `@supabase/supabase-js` / `@supabase/ssr`).
 - **Risco de não resolver:** Impossibilidade de executar fluxo completo visitante → cadastro/login → retorno à igreja/convite mantendo `origin` + `invite` sem vulnerabilidade de *Open Redirect* ou quebra da convergência `OBS-38` / `person_ref`; e risco de incompatibilidade total ao conectar com Supabase Cloud real.
 - **Solução técnica proposta:**
-  1. Definir contrato único de preservação de origem via cookie `HttpOnly; SameSite=Lax; Secure` (em prod) assinado HMAC + query sanitizada contra `public.churches` e `church_invites` no servidor (reconstruindo sempre path relativo interno — nunca URL arbitrária);
+  1. Definir contrato único de preservação de origem via cookie `HttpOnly; SameSite=Lax; Secure` (em prod) assinado HMAC + validação de `origin` contra `public.churches` e digest do convite contra `church_invites` no servidor (reconstruindo sempre path relativo interno — nunca URL arbitrária — e **sem expor o segredo do convite em `Referer`, logs ou histórico desnecessário**, aplicando **`Referrer-Policy: no-referrer`** e **`Cache-Control: no-store`** nas rotas `/i/*`, `/convite/*`, `/entrar`, `/cadastro`, `/auth/callback` e `/api/invites/*`);
   2. No adaptador isolado local (`isolated_pglite_local_auth`), estender fluxo de consumidor/OAuth simulado em módulo separado para `web_consumer` (preservando `runtimeMode: 'isolated_pglite'`, `productionAuthReady: false` e sem alterar o comportamento de `adminLoginEligible`);
   3. Definir contrato explícito para produção com Supabase Auth real (Redirect URLs + **Custom Access Token Hook** ou BFF de sessão via JWKS mapeando host/cliente para `capability` + `aud`).
 - **Arquivos e módulos envolvidos:** `supabase/config.toml`, `.env.example`, futuro `src/server/stage2b/authBridge.ts`, futuro `apps/web-public/src/app/(auth)/entrar|cadastro|auth/callback/*`.
-- **Critério objetivo de conclusão:** Parâmetros `?origin=` e `?invite=` maliciosos (`https://evil.com`, `//evil.com`, `?role=admin`) são descartados com retorno seguro neutro; login/cadastro e callback retornam corretamente à igreja/confirmação expressa sem criar vínculo silencioso; transição entre adaptador isolado e contrato GoTrue documentada e verificável.
+- **Critério objetivo de conclusão:** Parâmetros `?origin=` e `?invite=` maliciosos (`https://evil.com`, `//evil.com`, `?role=admin`) são descartados com retorno seguro neutro; login/cadastro e callback retornam corretamente à igreja/confirmação expressa sem criar vínculo silencioso; cabeçalhos `Referrer-Policy: no-referrer` e `Cache-Control: no-store` aplicados e zero vazamento de código em logs/erros/URL de terceiros.
 
 ---
 
-#### `DEP-07` — Política estrita de cache do Service Worker e separação de sessão PWA (`Zero Vazamento`)
+#### `DEP-07` — Política estrita de cache do Service Worker, cabeçalhos anti-vazamento e separação de sessão PWA (`Zero Vazamento`)
 - **Classificação:** **`Bloqueadora`** *(antes de registrar qualquer Service Worker PWA)*
-- **Situação atual:** Não existe `Service Worker` nem `manifest` no repositório; porém a adoção futura de PWA com `web_consumer` podendo administrar a própria igreja (`D2B-03`/`D2B-05`) cria alto risco caso payloads autenticados, de oração ou de membros sejam armazenados no `Cache API` do navegador.
+- **Situação atual:** Não existe `Service Worker` nem `manifest` no repositório; porém a adoção futura de PWA com `web_consumer` podendo administrar a própria igreja (`D2B-03`/`D2B-05`) e confirmar convites QR cria alto risco caso payloads autenticados, códigos de convite, pedidos de oração ou dados de membros sejam armazenados no `Cache API` ou vazem em cabeçalhos `Referer`.
 - **Evidência encontrada no repositório:** Ausência de `manifest.*` e `sw.*` em `apps/admin-web/` e `public/`; requisito explícito em `docs/arca-ex/etapa-2b-especificacao/00-ESPECIFICACAO-ETAPA-2B.md:167-176`.
-- **Risco de não resolver:** Vazamento de PII/pedidos de oração/sessão entre usuários em dispositivo compartilhado ou exibição de permissões em cache após revogação imediata (`ADR-002`).
-- **Solução técnica proposta:** Implementar SW minimalista (escrito explicitamente, sem geração cega de cache agressivo), com `NetworkOnly` + `Cache-Control: no-store` obrigatório para toda rota `/api/*`, `/auth/*`, `/entrar`, `/cadastro`, `/i/*`, `/convite/*`, gestão da igreja e requisições RSC com cookie/Bearer; cache restrito a `/_next/static/*`, ícones e fallback offline neutro; limpeza explícita de `caches` e estado em memória no logout. Não registrar SW em `admin.<dominio>`.
+- **Risco de não resolver:** Vazamento de PII, códigos de convite, pedidos de oração ou sessão entre usuários em dispositivo compartilhado ou exibição de permissões em cache após revogação imediata (`ADR-002`).
+- **Solução técnica proposta:** Implementar SW minimalista (escrito explicitamente, sem geração cega de cache agressivo), com `NetworkOnly` + **`Cache-Control: no-store`** e **`Referrer-Policy: no-referrer`** obrigatórios para `/api/*`, `/auth/*`, `/entrar`, `/cadastro`, `/i/*`, `/convite/*`, gestão da igreja e requisições RSC com cookie/Bearer; **zero** scripts externos ou ferramentas de analytics nas páginas de convite/auth; cache restrito a `/_next/static/*`, ícones e fallback offline neutro; limpeza explícita de `caches` e estado em memória no logout. Não registrar SW em `admin.<dominio>`.
 - **Arquivos e módulos envolvidos:** Futuro `apps/web-public/public/sw.js`, `apps/web-public/src/app/manifest.ts`, `apps/web-public/src/components/PwaManager.tsx`, `apps/web-public/next.config.ts`.
-- **Critério objetivo de conclusão:** Auditoria do código SW e testes automatizados de cabeçalhos comprovam `Cache-Control: no-store` em todas as APIs/páginas autenticadas e zero gravação no `Cache Storage` após navegação autenticada e logout.
+- **Critério objetivo de conclusão:** Auditoria do código SW e testes automatizados comprovam `Cache-Control: no-store` e `Referrer-Policy: no-referrer` em todas as rotas de convite/auth/API, zero gravação de dados sensíveis ou códigos de convite no `Cache Storage` e ausência de scripts de terceiros.
 
 ---
 
@@ -176,36 +176,36 @@
 
 ---
 
-#### `DEP-12` — Geração determinística local de QR Code (`SVG` e `PNG 1024×1024`) sem dependências externas
+#### `DEP-12` — Geração determinística local de QR Code (`SVG` e `PNG 1024×1024`) sem dependências externas nem armazenamento de segredo em texto puro
 - **Classificação:** **`Preparável`**
 - **Situação atual:** Não há biblioteca de geração QR instalada no `package.json`.
 - **Evidência encontrada no repositório:** `package.json:17-28` (sem biblioteca QR); `04-MATRIZ-COMPORTAMENTO-QR-CODE.md:17-18`.
-- **Risco de não resolver:** Uso indevido de API externa de QR vazaria `church_uuid`, códigos de convite e IP/headers dos gestores para terceiros.
-- **Solução técnica proposta:** Instalar pacote local `qrcode` (+ `@types/qrcode`) no início da implementação da Etapa 2B e gerar `SVG` vetorial e `PNG` raster `1024x1024` (quiet zone de 4 módulos) em memória no servidor/navegador, protegendo o endpoint de download por `authorize_14_links` + `verification_status = 'verified'` (`D2B-07`) + rate limit.
+- **Risco de não resolver:** Uso indevido de API externa de QR ou inclusão de scripts de terceiros/analytics vazaria `church_uuid`, códigos de convite e IP/headers dos gestores; além disso, persistir segredo em texto puro no banco aumentaria superfície de exposição.
+- **Solução técnica proposta:** Instalar pacote local `qrcode` (+ `@types/qrcode`) no início da implementação da Etapa 2B e gerar `SVG` vetorial e `PNG` raster `1024x1024` (quiet zone de 4 módulos) 100% em memória local no ato da ativação/rotação do convite (sem chamadas externas, sem gravação no Storage e sem manter o segredo em texto puro no PostgreSQL), protegendo as ações de geração/rotação por `authorize_14_links` (`mobile`, `web_consumer` ou `web_admin`) + `verification_status = 'verified'` (`D2B-07`) + `Cache-Control: no-store` + rate limit. Caso o gestor precise de novo download sem possuir o arquivo anterior, o fluxo oficial sem texto puro no banco realiza rotação explícita invalidando o código antigo (ou usa cofre KMS cifrado caso previsto em ambiente hospedado, nunca coluna plaintext no DB).
 - **Arquivos e módulos envolvidos:** `package.json`, futuro `src/server/stage2b/qrGenerator.ts`, futuras rotas `/api/churches/[churchId]/invites/*`.
-- **Critério objetivo de conclusão:** Download gera arquivo `SVG` e `PNG 1024×1024` válidos decodificando exatamente `https://<dominio>/i/<church_uuid>?c=<invite_code>`, com `0` chamadas HTTP externas e `403` para igreja `pending`.
+- **Critério objetivo de conclusão:** Ativação/rotação gera arquivo `SVG` e `PNG 1024×1024` locais válidos decodificando exatamente `https://<dominio>/i/<church_uuid>?c=<invite_code>`, com `0` chamadas HTTP externas, `Cache-Control: no-store`, zero segredo em texto puro no DB e `403` para igreja `pending` ou usuário sem permissão `14 elos`.
 
 ---
 
-#### `DEP-13` — Extração modular da gestão institucional de igreja para reuso entre `apps/web-public` (PWA `web_consumer`) e `apps/admin-web` (`web_admin`)
+#### `DEP-13` — Extração modular da gestão institucional de igreja para paridade entre Expo (`mobile`), Web/PWA (`web_consumer`) e Painel (`web_admin`)
 - **Classificação:** **`Preparável`**
 - **Situação atual:** Toda a lógica de gestão da igreja (`/overview`, `/profile`, `/memberships`, `/decide`, `/revoke`, `/governance`, `/units`, `/ministries`, `/roles`, `/assignments`, `/contents`, `/prayers`) está acoplada dentro do handler monolítico `src/server/stage2/router.ts`.
 - **Evidência encontrada no repositório:** `src/server/stage2/router.ts:578-1091` (514 linhas acopladas dentro de `handleStage2AdminRequest`).
-- **Risco de não resolver:** Duplicação perigosa de queries SQL/RLS entre Etapa 2 e Etapa 2B, causando divergência de regras de 14 elos ou regressão nos endpoints já validados da Etapa 2.
-- **Solução técnica proposta:** Extrair módulo reutilizável puro `src/server/shared/churchManagementHandlers.ts` (parametrizado pelo DB transacional `asAuthenticatedRls` e claims validados, incluindo os novos endpoints de convite/QR), consumido tanto por `src/server/stage2/router.ts` (Etapa 2 inalterada nos contratos) quanto pelo roteador da Etapa 2B (`web_consumer` autorizado).
+- **Risco de não resolver:** Duplicação perigosa de queries SQL/RLS entre Etapa 2, Etapa 2B (PWA) e Etapa 3 (Expo), causando divergência de regras de 14 elos ou regressão nos endpoints já validados da Etapa 2.
+- **Solução técnica proposta:** Extrair módulo reutilizável puro `src/server/shared/churchManagementHandlers.ts` (parametrizado pelo DB transacional `asAuthenticatedRls` e claims validados, incluindo os novos endpoints de convite/QR), consumido tanto por `src/server/stage2/router.ts` (Etapa 2 inalterada nos contratos de `/api/admin/*`) quanto pelas rotas compartilhadas `church_management` (`/api/churches/:churchId/*`) que atendem **`'mobile'`, `'web_consumer'` e `'web_admin'`** autorizados em tempo real via `14 elos` + `p_context_church_id`.
 - **Arquivos e módulos envolvidos:** `src/server/stage2/router.ts`, futuro `src/server/shared/churchManagementHandlers.ts`, futuro `src/server/stage2b/router.ts`.
-- **Critério objetivo de conclusão:** Regressão integral `npm run test:stage2` aprovada sem mudança de comportamento em `/api/admin/*` ou `/api/sovereign/*`, e mesma lógica operando sob `web_consumer` na Etapa 2B com validação real de `authorize_14_links`.
+- **Critério objetivo de conclusão:** Regressão integral `npm run test:stage2` aprovada sem mudança de comportamento em `/api/admin/*` ou `/api/sovereign/*`, e a mesma lógica operando em `/api/churches/:churchId/*` sob **`'mobile'` e `'web_consumer'`** com validação real de `authorize_14_links` + `p_context_church_id`.
 
 ---
 
-#### `DEP-14` — Políticas específicas de Rate Limiting para convites, downloads QR e `accept_church_invite`
+#### `DEP-14` — Políticas específicas de Rate Limiting e proteção anti-enumeração para convites, downloads QR e `accept_church_invite`
 - **Classificação:** **`Preparável`**
-- **Situação atual:** `RATE_LIMIT_POLICIES` em `security.ts` cobre `auth_login`, `auth_signup`, `auth_recovery`, `edge_base` e especificações `edge_admin_mutations`/`edge_app_mutations`/`edge_upload_emit`, sem política específica para endpoints públicos de convite/QR.
-- **Evidência encontrada no repositório:** `supabase/functions/_shared/security.ts:68-125`.
-- **Risco de não resolver:** Enumeração ou abuso de geração de PNG/SVG e tentativas automatizadas em `/i/[churchId]` e `/api/invites/accept`.
-- **Solução técnica proposta:** Adicionar políticas dedicadas em `_shared/security.ts` (ex.: `public_invite_lookup`, `qr_asset_download`, `invite_accept_mutation`) retornando `429 Retry-After` via `rateLimit429Response`.
+- **Situação atual:** `RATE_LIMIT_POLICIES` em `security.ts` cobre `auth_login`, `auth_signup`, `auth_recovery`, `edge_base` e especificações `edge_admin_mutations`/`edge_app_mutations`/`edge_upload_emit`, sem política específica para endpoints de convite/QR e sem bloqueio de chaves `invite_code`/`c` na sanitização de auditoria.
+- **Evidência encontrada no repositório:** `supabase/functions/_shared/security.ts:68-125`, `:197-220` (`FORBIDDEN_AUDIT_KEY_PATTERN` / `sanitizeAuditMetadata`).
+- **Risco de não resolver:** Enumeração/força bruta sobre `/i/[churchId]`, `/convite/[inviteRef]` ou `/api/invites/accept`, abuso na geração de PNG/SVG e eventual gravação acidental de `invite_code` em metadados de auditoria ou mensagens de erro.
+- **Solução técnica proposta:** Adicionar políticas dedicadas em `_shared/security.ts` (`public_invite_lookup`, `qr_asset_download`, `invite_accept_mutation`) retornando `429 Retry-After` via `rateLimit429Response`, e ampliar `FORBIDDEN_AUDIT_KEY_PATTERN` para barrar `invite_code` / `inviteCode` / `invite_secret` em `sanitizeAuditMetadata`.
 - **Arquivos e módulos envolvidos:** `supabase/functions/_shared/security.ts`, futuro `src/server/stage2b/router.ts`.
-- **Critério objetivo de conclusão:** Excesso de requisições aciona `429` com header `Retry-After` sem afetar `RATE_LIMIT_POLICIES` já testadas na Etapa 1.
+- **Critério objetivo de conclusão:** Excesso de requisições aciona `429` com header `Retry-After` sem afetar `RATE_LIMIT_POLICIES` já testadas na Etapa 1; códigos completos de convite nunca aparecem em logs, respostas de erro ou `security_audit_logs`.
 
 ---
 
