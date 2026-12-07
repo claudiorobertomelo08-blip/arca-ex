@@ -266,22 +266,45 @@ export async function handleStage2AdminRequest(
 
   const routeClass = classifyStage2Route(pathname);
 
-  // 2. Public Auth & Bootstrap Status Endpoints
+  // 2. Public Health & Isolated Build Adapter Auth Status / Bootstrap Endpoints
   if (pathname === '/api/health' && method === 'GET') {
-    return jsonResponse({ ok: true, stage: 'stage2_admin_ready', mode: config.mode });
+    return jsonResponse({
+      ok: true,
+      stage: 'stage2_admin_ready',
+      mode: config.mode,
+      adapterKind: config.adapterKind,
+      productionAuthReady: config.productionAuthReady,
+      remoteSupabaseConfigured: config.remoteSupabaseConfigured,
+    });
   }
 
+  // SECURITY BOUNDARY: Demo-account enumeration (/api/auth/status) and local bootstrap claim
+  // (/api/auth/bootstrap-claim) belong strictly to the isolated PGlite build adapter and MUST
+  // remain disabled (403) in any future production / Supabase GoTrue deployment.
+  const isIsolatedLocalAdapter =
+    config.mode === 'isolated_pglite' && config.adapterKind === 'isolated_pglite_local_auth';
+
   if (pathname === '/api/auth/status' && method === 'GET') {
+    if (!isIsolatedLocalAdapter) {
+      return jsonResponse({ error: 'ISOLATED_ADAPTER_ENDPOINT_DISABLED' }, 403);
+    }
     const boot = await ctx.db.getBootstrapStatus();
     return jsonResponse({
       runtimeMode: config.mode,
+      adapterKind: config.adapterKind,
+      productionAuthReady: config.productionAuthReady,
+      remoteSupabaseConfigured: config.remoteSupabaseConfigured,
+      isolatedAdapterOnly: true,
       bootstrapClaimed: boot.claimed,
-      surfacePolicy: 'ADR-001: Exclusivo para administração; usuários finais/visitantes utilizam o app Expo na V1.',
+      surfacePolicy: 'ADR-001 (Etapa 2): Painéis administrativos em Next.js; superfície pública/móvel fora desta rota.',
       accounts: boot.accounts,
     });
   }
 
   if (pathname === '/api/auth/bootstrap-claim' && method === 'POST') {
+    if (!isIsolatedLocalAdapter) {
+      return jsonResponse({ error: 'ISOLATED_ADAPTER_ENDPOINT_DISABLED' }, 403);
+    }
     const rl = ctx.rateLimiter.check('auth_login', `bootstrap:${getClientKey(req)}`, nowMs);
     if (!rl.allowed) return rateLimit429Response(rl);
 
@@ -294,7 +317,7 @@ export async function handleStage2AdminRequest(
       await ctx.db.claimBootstrapPasscode(passcode);
       await ctx.db.asService((q) =>
         q(
-          `SELECT public.log_security_event(NULL, 'stage2_bootstrap_claimed', 'auth', NULL, NULL, 'allowed', '{"mode":"isolated_pglite"}'::jsonb)`,
+          `SELECT public.log_security_event(NULL, 'stage2_bootstrap_claimed', 'auth', NULL, NULL, 'allowed', '{"mode":"isolated_pglite","adapter":"isolated_pglite_local_auth"}'::jsonb)`,
         ),
       );
       return jsonResponse({ ok: true, bootstrapClaimed: true }, 201);

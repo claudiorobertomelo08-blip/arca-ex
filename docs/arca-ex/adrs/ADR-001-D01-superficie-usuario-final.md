@@ -1,9 +1,11 @@
-# ADR-001 — Definição de Superfície do Usuário Final na V1 (`D-01`)
+# ADR-001 — Definição de Superfície do Usuário Final na V1 (`D-01` — Histórico Original)
+
+> **ATUALIZAÇÃO DE GOVERNANÇA (07/12/2026):** Esta decisão original de 06/12/2026 (Alternativa A — uso exclusivo via App Expo sem Web pública) foi **formalmente revisada e ampliada pelo fundador em 07/12/2026** pela **[`ADR-001 (Revisão 1)`](./ADR-001-REV1-D01-tres-portas-entrada-v1.md)**, que institui **três portas de entrada integradas** (App Expo Android/iOS, Navegador Web/PWA com páginas públicas indexáveis de igrejas e QR Code exclusivo por igreja). O texto original abaixo permanece preservado integralmente para rastreabilidade histórica das Etapas 1 e 2.
 
 - **ID da Decisão:** `D-01` *(derivada de `Hub §11` × `Orbital PD-06` × `Vídeos Curtos §4.1, §12.2` × `GX Vídeos §4`)*
-- **Status:** **Aprovada pelo Fundador** *(06/12/2026 — Portão 0)*
-- **Alternativa Selecionada:** **Alternativa A**
-- **Escopo de Aplicação:** V1 da Arca EX (`Etapas 1 a 5`)
+- **Status:** **Superada em 07/12/2026 pela [`ADR-001-REV1`](./ADR-001-REV1-D01-tres-portas-entrada-v1.md)** *(Aprovada originalmente em 06/12/2026 — Portão 0; fundamentou o escopo executado nas Etapas 1 e 2)*
+- **Alternativa Original:** **Alternativa A** *(histórica)*
+- **Escopo Histórico:** Base original das Etapas 1 e 2 *(não alteradas retroativamente)*
 
 ---
 

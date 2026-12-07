@@ -1,8 +1,14 @@
 // ============================================================================
-// ARKA EX — Stage 2 PostgreSQL Database Engine (Integrated with Stage 1 SQL)
+// ARKA EX — Stage 2 PostgreSQL Database Engine (Isolated PGlite Build Adapter)
 // Executes all Stage 1 + Stage 2 migrations (000100..001000) inside PGlite,
 // preserves 20 tables / 16 enums / FORCE RLS / authorize_14_links, and runs
 // all Web Admin queries & mutations inside real ROLE authenticated transactions.
+//
+// IMPORTANT ARCHITECTURAL BOUNDARY:
+//   - This module (plus auth.stage2_credentials & seeded demo accounts) is an
+//     ISOLATED SANDBOX BUILD ADAPTER ONLY.
+//   - It does NOT connect to remote Supabase and does NOT replace production
+//     Supabase Auth / GoTrue or GoTrue MFA.
 // ============================================================================
 
 import fs from 'node:fs';
@@ -51,13 +57,17 @@ const LOCAL_AUTH_BOOTSTRAP_SQL = `
     UNIQUE (user_id, provider)
   );
 
-  -- Server-only credential store (simulates GoTrue encrypted_password & MFA factors locally)
+  -- ISOLATED SANDBOX BUILD ADAPTER ONLY (NOT PRODUCTION AUTH / NOT GOTRUE):
+  -- Simulates local credential lookup and TOTP state strictly inside ephemeral PGlite.
+  -- WARNING (SECURITY PENDING PRODUCTION): totp_secret_base32 is stored UNENCRYPTED
+  -- in local PGlite memory. Production adaptation MUST use Supabase GoTrue MFA
+  -- (auth.mfa_factors) or KMS/Vault-encrypted secret storage and MUST NOT deploy this table.
   CREATE TABLE IF NOT EXISTS auth.stage2_credentials (
     account_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     display_label text NOT NULL,
     role_summary text NOT NULL,
     password_hash text NULL,
-    totp_secret_base32 text NULL,
+    totp_secret_base32 text NULL, -- UNENCRYPTED IN ISOLATED PGLITE ONLY; NOT PRODUCTION-READY
     totp_enrolled_at timestamptz NULL,
     totp_last_used_step bigint NULL,
     updated_at timestamptz NOT NULL DEFAULT now()

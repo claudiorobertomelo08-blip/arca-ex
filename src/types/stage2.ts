@@ -14,7 +14,11 @@ export interface AuthAccountSummary {
 }
 
 export interface AuthStatusResponse {
-  runtimeMode: 'isolated_pglite' | 'supabase_remote';
+  runtimeMode: 'isolated_pglite';
+  adapterKind?: 'isolated_pglite_local_auth';
+  productionAuthReady?: boolean;
+  remoteSupabaseConfigured?: boolean;
+  isolatedAdapterOnly?: boolean;
   bootstrapClaimed: boolean;
   surfacePolicy: string;
   accounts: AuthAccountSummary[];

@@ -1,43 +1,43 @@
 # 7. Arquitetura Enxuta da Arca EX (Exclusiva para Categoria A + Portões D Explicitados)
 
-Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A** e às decisões expressamente aprovadas pelo fundador no **Portão 0 (`D-01` a `D-04` — [`ADR-001` a `ADR-004`](./adrs/ADR-001-D01-superficie-usuario-final.md))**, eliminando simuladores, motores especulativos, cobranças, analytics bloqueados, contagens públicas ocultas e integrações de IA não autorizadas, e mantendo estritamente isolado na Etapa 4 o que depende do **Portão Pré-Mídia (`D-05` e `PF-01`)**.
+Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A** e às decisões expressamente aprovadas pelo fundador no **Portão 0 (`D-01 Rev.1` a `D-04` — [`ADR-001 Rev.1`](./adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) a `ADR-004`)**, eliminando simuladores, motores especulativos, cobranças, analytics bloqueados, contagens públicas ocultas e integrações de IA não autorizadas, e mantendo estritamente isolado na Etapa 4 o que depende do **Portão Pré-Mídia (`D-05` e `PF-01`)**.
 
-> **Aviso de fase:** Este documento especifica a arquitetura-alvo da reconstrução. **Nenhuma tabela SQL, função RLS, Edge Function ou tela foi implementada nesta etapa documental.**
+> **Aviso de governança:** As Etapas 1 e 2 já foram construídas em ambiente isolado (`PGlite`) sob a decisão original de 06/12/2026 e permanecem preservadas. A consolidação da **`D-01 Rev.1` (07/12/2026)** define a arquitetura-alvo das três portas de entrada **sem antecipar código de Web pública/PWA/QR ou Etapa 3 neste momento**.
 
 ---
 
-## 7.1 Visão de Superfícies e Topologia Base (`Hub §11` + Portão `D-01`)
+## 7.1 Visão de Superfícies e Topologia Base (`Hub §11` + `D-01 Rev.1`)
 
 ```
 +-----------------------------------------------------------------------+
-|                       CLIENTES DE SUPERFÍCIE                          |
+|              TRÊS PORTAS DE ENTRADA INTEGRADAS (D-01 Rev.1)           |
 |                                                                       |
-|  [1] App Usuário Final & Visitante       [2] Painel Web Admin (Next)  |
-|      (Expo Android/iOS — Etapa 3)            (Next.js + 2FA — Etapa 2)|
-|      *Único cliente usuário final V1*    - Gestão Institucional Igreja|
-|  - Cadastro / Login / Recuperação        - Aprovação manual vínculos  |
-|  - Visitante público + Busca interna     - Resposta Pedido de Oração  |
-|    (não-vídeo em E3; vídeos em E4)       - Gestão Soberana Gospel X:  |
-|  - Seguir / Solicitar Vínculo              • Verificar Igrejas        |
-|  - Meu Espaço Artístico (não-vídeo E3)     • Aprovar Artista Profiss. |
-|  - Pedido de Oração (vínculo ativo)        • Fila Central Moderação   |
-|  - Vídeos Curtos (SOMENTE Etapa 4,           (`ADR-003` — `D-03`)     |
-|    pós-Portão Pré-Mídia `D-05`+`PF-01`)    • Contadores internos      |
-|  * Zero contagens públicas (`D-04`) *        limitados (`ADR-004`)    |
-|  * NUNCA recebe dados financeiros *                                   |
+|  [1] App Nativo Expo        [2] Navegador Web / PWA     [3] QR Code   |
+|      (Android/iOS — E3)         (Pós-E2 / Pré-E3)       Exclusivo     |
+|  - Usuário final & visitante - Páginas públicas de     por Igreja     |
+|  - Universal/App Links         igrejas (/igrejas/slug) - Dinâmico     |
+|  - Busca interna, Seguir,    - Identidade visual,      - Baixar e     |
+|    Vínculos manuais, Oração    programação e contatos    compartilhar |
+|  - Meu Espaço Artístico      - SEO, metadata, sitemap  - Atalho de    |
+|  - Vídeos Curtos (E4 pós     - Cadastro/login c/ origem  descoberta   |
+|    D-05 + PF-01)               + redirect p/ igreja      (ZERO auto-  |
+|  * NUNCA dados financeiros * - Instalação PWA            vínculo!)    |
 |                                                                       |
-|  [X] Interface Pública Web Usuário Final: NÃO EXISTE NA V1 (`ADR-001`)|
+|  [Admin] Painel Web Administrativo Next.js + 2FA (Etapa 2 preservada) |
+|  - Gestão Institucional da Igreja (14 elos, vínculos, oração, QR)     |
+|  - Gestão Soberana Gospel X (aal2, verificação, OBS-10, D-03, D-04)   |
 +--------------------+----------------------------------+---------------+
                      |                                  |
-                     | HTTPS + Token (Capability/Aud)   | HTTPS + Token + 2FA
+                     | HTTPS + Token / Projeção Pública | HTTPS + Token + 2FA
                      v                                  v
 +-----------------------------------------------------------------------+
 |                 BACKEND OFICIAL ÚNICO — SUPABASE (Etapa 1)            |
 |                                                                       |
 |  - Supabase Auth: E-mail verificado + Google OAuth (Identidade única) |
+|  - Projeção pública estrita de Igrejas (ZERO PII membros / ZERO fin.) |
 |  - Edge Middleware / Edge Functions:                                  |
 |      • Rate Limiting de Borda (Política/Auth E1 · Rotas E2–4 · Carga E5)|
-|      • Validação de Capability/Audience (403 se mobile em rota admin) |
+|      • Validação de Capability/Audience (403 se mobile/web em admin)  |
 |      • Fila idempotente de Notificações Essenciais                    |
 |      • Orquestração Upload/Webhooks Bunny (SOMENTE Etapa 4 pós-D-05)  |
 |  - PostgreSQL + Row Level Security (RLS 14 Elos — Default Deny):      |
@@ -53,7 +53,7 @@ Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A
 +-----------------------------------------------------------------------+
 ```
 
-> **Decisão consolidada `D-01` (`ADR-001` — Alternativa A aprovada pelo fundador):** Usuários finais e visitantes utilizarão **exclusivamente o aplicativo Expo (Android/iOS)**; painéis administrativos permanecem em **Next.js**; **não haverá interface pública Web para usuários finais na V1**.
+> **Decisão consolidada `D-01 Rev.1` (`ADR-001 Rev.1` — 07/12/2026):** ARKA EX oferece **três portas de entrada integradas** (App Expo Android/iOS, Navegador Web/PWA com páginas públicas individuais e indexáveis de igrejas, e QR Code exclusivo por igreja), mantendo separação estrita entre **página pública**, **PWA**, **autenticação**, **QR Code (sem auto-vínculo)** e **vínculo institucional manual (`ADR-002`)**.
 
 ---
 
@@ -157,13 +157,13 @@ authorize_14_links(
 
 Para impedir acoplamento indevido ou ativação prematura de mídia, a arquitetura separa três camadas distintas:
 
-1. **Camada A — Fundação Inicial sem Vídeos (Etapas 1 a 3 — pós-Portão 0 `D-01` a `D-04`):**
-   - Identidade única, perfis públicos/privados, seguir, vínculos manuais, cadeia de 14 elos, pedidos de oração, comunicados/fotos de igreja (`church_contents`), vitrine/portfólio não-vídeo do artista (`artist_portfolio_items`), busca determinística de perfis/textos, bloqueio pessoal e fila idempotente de notificações de vínculo/oração.
-   - **Zero** endpoint de upload Bunny Stream, **zero** player HLS/9:16 e **zero** tabela de streaming criada ou exposta. **A ausência de decisão sobre `D-05` / `PF-01` não bloqueia as Etapas 1, 2 e 3**, desde que nenhuma estrutura ou funcionalidade de vídeo seja antecipada.
-2. **Camada B — Construção Estritamente Dependente do Portão Pré-Mídia (`D-05`, já aplicando `D-01`, `D-03` e `D-04`):**
+1. **Camada A — Fundação Inicial sem Vídeos (Etapas 1, 2, Nova Frente Web/PWA/QR e Etapa 3 — pós-Portão 0 `D-01 Rev.1` a `D-04`):**
+   - Identidade única, perfis públicos/privados, seguir, vínculos manuais, cadeia de 14 elos, pedidos de oração, comunicados/fotos de igreja (`church_contents`), vitrine/portfólio não-vídeo do artista (`artist_portfolio_items`), páginas públicas indexáveis de igrejas/SEO/PWA/QR Code (quando autorizada a construção da `D-01 Rev.1`), busca determinística de perfis/textos, bloqueio pessoal e fila idempotente de notificações de vínculo/oração.
+   - **Zero** endpoint de upload Bunny Stream, **zero** player HLS/9:16 e **zero** tabela de streaming criada ou exposta. **A ausência de decisão sobre `D-05` / `PF-01` não bloqueia as etapas sem vídeo**, desde que nenhuma estrutura ou funcionalidade de vídeo seja antecipada.
+2. **Camada B — Construção Estritamente Dependente do Portão Pré-Mídia (`D-05`, já aplicando `D-01 Rev.1`, `D-03` e `D-04`):**
    - Criação do schema de mídia (`videos`, `video_comments`, `video_likes`, `saved_video_refs`) somente na **Etapa 4**, após o fechamento do **Portão Pré-Mídia** pelo fundador decidindo `D-05`:
      - `PD-01`: tratamento exato de frações acima de `180,0s`;
-     - `PD-03`: tecnologia/estratégia de player mobile no **Expo** *(restrito ao Expo conforme `D-01` Alternativa A aprovada)*;
+     - `PD-03`: tecnologia/estratégia de player no **Expo** **e definição explícita sobre exibição ou não de vídeos na página pública Web/PWA da igreja (`D-01 Rev.1`)**;
      - `PD-04`: política de retenção ou expurgo do arquivo original;
      - `PD-05`: tetos numéricos anti-abuso e Circuit Breaker financeiro (~R$150/mês);
      - `PD-06` + `OBS-32`: dono funcional de vídeos `> 3:00` e fechamento de `Vídeos Curtos §19`.
@@ -189,12 +189,13 @@ Esta arquitetura consolida os três domínios distintos conforme decisão expres
 
 ## 7.6 Separação Estrita de Fronteiras Técnicas e Segurança Transversal
 
-1. **Zero confiança no cliente:** toda chamada a Next.js Route Handler / Supabase Edge Function exige token válido + validação server-side + RLS ativa de 14 elos no PostgreSQL.
-2. **Defesa por Capability Web vs Mobile (`Governança §8` + `ADR-001`):** tokens emitidos para o cliente mobile Expo nunca carregam capability `web_admin`; rotas administrativas/soberanas verificam capability + MFA/2FA no Supabase Auth (retornando `403 Forbidden` em acessos indevidos, nunca baseando defesa em `User-Agent`). Sem interface Web pública de usuário final na V1.
-3. **Zero IA, Zero Analytics e Zero Contagens Públicas na V1:** nenhuma dependência de SDK de LLM (`@google/genai` removido do runtime), zero endpoint/dashboard de métricas para igreja/artista, zero analytics avançado e zero contagem pública exposta (`ADR-004`).
-4. **Zero VAST/Monetização e Zero `PF-03`:** player HLS/nativo futuro sem SDK de anúncios nem gateway de pagamento; `Observador de Uso e Segurança (PF-03)` fora da V1 (`ADR-003`).
-5. **Estratégia `D-02` consolidada (`ADR-002` — Alternativa A aprovada):** validação do contexto institucional em tempo real no PostgreSQL/RLS por operação protegida, garantindo bloqueio imediato após revogação sem depender da validade de claims antigos de JWT.
-6. **Rate Limiting em Três Fases Coerentes (`Governança §9.3`):**
-   - *Preparação arquitetural (Etapa 1):* definição formal dos limites por classe de endpoint (auth, recuperação, vínculos, oração, mutações) e formato de resposta `429` sem vazamento de segredos/PII;
-   - *Implementação efetiva por camada (Etapas 1–4):* rate limit nativo de Auth e borda base na Etapa 1, aplicação nas rotas/mutações de Admin e App nas Etapas 2–3, e aplicação em emissão de upload Bunny Stream pós-`D-05` na Etapa 4;
-   - *Validação de carga e aceite (`429`) (Etapa 5):* testes integrados de carga, abuso e conformidade de resposta `429`.
+1. **Zero confiança no cliente:** toda chamada a Next.js Route Handler / Supabase Edge Function exige token válido + validação server-side + RLS ativa de 14 elos no PostgreSQL; páginas públicas de igreja (`D-01 Rev.1`) usam projeção pública estritamente filtrada, nunca expondo dados privados de membros, dados financeiros, dados administrativos ou contagens públicas (`ADR-004`).
+2. **Defesa por Capability Web Admin vs Mobile/Consumidor (`Governança §8` + `ADR-001 Rev.1`):** tokens emitidos para o cliente mobile Expo ou navegador Web/PWA de usuário final nunca carregam capability `web_admin`; rotas administrativas/soberanas verificam capability + MFA/2FA no Supabase Auth (`403 Forbidden`, nunca baseando defesa em `User-Agent`).
+3. **Separação estrita do QR Code (`D-01 Rev.1` × `OBS-02`/`OBS-26`):** o QR Code por igreja gera apenas redirecionamento à página/entrada da igreja; é proibido criar vínculo automático, pré-aprovação ou concessão de permissão via QR Code.
+4. **Zero IA, Zero Analytics e Zero Contagens Públicas na V1:** nenhuma dependência de SDK de LLM (`@google/genai` removido do runtime), zero endpoint/dashboard de métricas para igreja/artista, zero analytics avançado e zero contagem pública exposta (`ADR-004`).
+5. **Zero VAST/Monetização e Zero `PF-03`:** player HLS/nativo futuro sem SDK de anúncios nem gateway de pagamento; `Observador de Uso e Segurança (PF-03)` fora da V1 (`ADR-003`).
+6. **Estratégia `D-02` consolidada (`ADR-002` — Alternativa A aprovada):** validação do contexto institucional em tempo real no PostgreSQL/RLS por operação protegida, garantindo bloqueio imediato após revogação sem depender da validade de claims antigos de JWT.
+7. **Rate Limiting em Três Fases Coerentes (`Governança §9.3`):**
+   - *Preparação arquitetural (Etapa 1):* definição formal dos limites por classe de endpoint e formato de resposta `429` sem vazamento de segredos/PII;
+   - *Implementação efetiva por camada (Etapas 1–4):* rate limit nativo de Auth e borda base na Etapa 1, aplicação nas rotas/mutações de Admin, páginas públicas/QR e App nas etapas correspondentes, e emissão de upload Bunny Stream pós-`D-05` na Etapa 4;
+   - *Validação de carga e aceite (`429`) (Etapa 5):* testes integrados de carga, abuso, SEO/cache PWA e conformidade de resposta `429`.

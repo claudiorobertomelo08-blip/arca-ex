@@ -35,14 +35,15 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 5. **Relação Seguir vs Vínculo (`Cadastro`, `Vínculo`, `Hub §14` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
    - Botão **Seguir / Deixar de seguir** para Igrejas e Artistas (assinatura de conteúdo público, nunca cria vínculo nem autoridade; **contagem pública de seguidores oculta na V1 conforme `D-04` aprovada — `ADR-004`**).
-   - **Vínculo Usuário ↔ Igreja** iniciado exclusivamente pela busca interna (zero QR Code).
+   - **Vínculo Usuário ↔ Igreja** iniciado por solicitação explícita na busca interna ou após entrada pela página pública/QR Code da igreja; **ler o QR Code ou entrar pelo link nunca gera vínculo ou aprovação automática (`OBS-02`, `OBS-26`)**.
    - **Plano Básico no lançamento para todos:** aprovação e recusa estritamente **manuais** pela igreja (`OBS-02`, `OBS-26`).
    - Controle de estados (`pendente`, `ativo`, `recusado`, `encerrado pelo usuário`, `removido pela igreja`, `bloqueado`) + opção da igreja ligar/desligar recebimento de novas solicitações.
    - **Múltiplos vínculos ativos isolados (`D-02` Alternativa A aprovada — `ADR-002`):** um usuário pode manter vínculo com várias igrejas simultaneamente, operando um contexto de igreja por vez (`OBS-23`) validado **em tempo real no PostgreSQL/RLS** a cada operação protegida; revogações bloqueiam novas operações imediatamente sem depender da validade de claims antigos de JWT.
    - Bloqueio estrito antes do envio para qualquer interação institucional sem vínculo ativo (`OBS-03`, `OBS-36`).
 
-6. **Perfil Igreja — Recursos Essenciais (`Perfil Igreja` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
-   - Cadastro e verificação institucional básica + **Bio Pública da Igreja** (logo, capa, nome, descrição, denominação, endereço, horários de cultos, contatos e links oficiais).
+6. **Perfil Igreja — Recursos Essenciais (`Perfil Igreja` — `Etapa 1`, `Etapa 2` + `Nova frente Web/PWA/QR` + `Etapa 3`):**
+   - Cadastro e verificação institucional básica + **Bio Pública da Igreja** (logo, capa, nome, descrição, denominação, endereço, horários de cultos/programação, contatos e links oficiais públicos).
+   - **Página pública individual e indexável (`D-01 Rev.1`):** URL/slug exclusivo, SEO dinâmico e inclusão em `sitemap` (sem exposição de dados privados de membros, finanças, painel admin ou contagens públicas), além de **QR Code exclusivo dinâmico** para baixar e compartilhar.
    - Visibilidade pública inicial sem meta mínima de membros (`OBS-11`).
    - Gestão manual de solicitações de vínculo, administração autônoma de funções/ministérios/departamentos/unidades internos e sucessão do responsável sem interferência do Gospel X (`OBS-35`).
    - Publicação oficial de comunicados/avisos, textos e fotos/galerias (`church_contents`) com isolamento por igreja e auditoria de quem publicou/editou. *(Publicação de vídeos próprios da igreja ocorre apenas na **`Etapa 4`**, após `D-05` e `PF-01`, mantendo regra de vídeos publicados sempre públicos).*
@@ -76,12 +77,12 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
     - Nunca amplia permissões (`Buscar ≠ Conceder permissão`). *(Complemento externo Web/YouTube, classificação por IA e `Observador PF-03` permanecem fora da v1 inicial sem autorização).*
 
 11. **Vídeos Curtos (`≤ 3:00`) + Pipeline Base GX Vídeos (`Etapa 4` — Estritamente Condicionada ao Portão Pré-Mídia: `D-05` + `PF-01`):**
-    - Experiência vertical 9:16 com snap **exclusivamente no App Expo (`D-01`)**, 1 áudio ativo por vez, pré-carregamento limitado e liberação de recursos fora da janela.
+    - Experiência vertical 9:16 com snap no **App Expo** (`D-01 Rev.1`), 1 áudio ativo por vez, pré-carregamento limitado e liberação de recursos fora da janela. *(A eventual exibição pública de vídeos na página Web/PWA da igreja depende da definição expressa de `D-05 PD-03` no Portão Pré-Mídia).*
     - Todos os vídeos publicados são públicos, sem cota numérica ou impulsionamento no lançamento (`OBS-05`, `OBS-06`).
     - Ciclo `draft → uploading → processando → publicado` no Bunny Stream + metadados no Supabase, zero anúncios de terceiros (`VAST` desativado).
     - Interações padrão: curtir, comentar, seguir, salvar referência/link (sem download offline), compartilhar link, denunciar e bloquear autor — **com todas as contagens públicas ocultas na V1** (curtidas, visualizações, seguidores e demais números de engajamento ocultos conforme **`D-04` aprovada**).
     - Retirada da circulação a pedido do titular / preservação histórica auditável (`OBS-24`).
-    - **Bloqueio de construção/ativação:** Nenhuma tabela de streaming, endpoint de upload, player HLS ou publicação de vídeo pode ser construída ou ativada antes do fechamento formal do **Portão Pré-Mídia** pelo fundador sobre **`D-05`** (`PD-01`, `PD-03` mobile Expo, `PD-04`, `PD-05`, `PD-06` / `OBS-32`) e confirmação contratual/técnica do Bunny Stream (**`PF-01`**). A ausência de decisão sobre `D-05` não bloqueia as `Etapas 1–3` (100% sem vídeo/Bunny/upload/player), mas `D-05` permanece pendente e nunca é aprovada por omissão.
+    - **Bloqueio de construção/ativação:** Nenhuma tabela de streaming, endpoint de upload, player HLS ou publicação de vídeo pode ser construída ou ativada antes do fechamento formal do **Portão Pré-Mídia** pelo fundador sobre **`D-05`** (`PD-01`, `PD-03` incluindo fronteira Expo × Web/PWA pós-`D-01 Rev.1`, `PD-04`, `PD-05`, `PD-06` / `OBS-32`) e confirmação contratual/técnica do Bunny Stream (**`PF-01`**). A ausência de decisão sobre `D-05` não bloqueia as etapas sem vídeo, mas `D-05` permanece pendente e nunca é aprovada por omissão.
 
 12. **Moderação na V1 (`D-03` Alternativa B + Política Operacional Aprovada — `ADR-003`) + Notificações Essenciais (`Etapa 1–4`):**
     - **Bloqueio pessoal** entre usuários autenticados (independente de denúncia — `Etapa 1/3`).
@@ -102,9 +103,9 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 | Bloco de Escopo (`03`) | Etapa de Banco (`07`/`08`) | Etapa de Interface/Fluxo | Decisões Portão 0 (Aprovadas) e Portões Restantes |
 |---|---|---|---|
-| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, Rate Limit e LGPD** | Etapa 1 | Etapa 1 (política/auth base), Etapas 2–4 (rotas), Etapa 5 (carga `429`) | **Portão 0 consolidado:** `D-01` (`ADR-001`: só Expo usuário final), `D-02` (`ADR-002`: RLS em tempo real) |
-| **5, 6, 7, 9. Seguir, Vínculo, Igreja (não-vídeo), Oração, Painel Soberano** | Etapa 1 | Etapa 2 (Next.js) + Etapa 3 (Expo) | **Portão 0 consolidado:** `D-02` (`ADR-002`) e `D-04` (`ADR-004`: só contadores internos limitados; contagens públicas ocultas) |
+| **1–3, 18. Infra, Auth, 14 Elos, Capability 403, Rate Limit e LGPD** | Etapa 1 | Etapa 1 (política/auth base), Etapas 2, 2B/3, 4 (rotas), Etapa 5 (carga/SEO `429`) | **Portão 0 consolidado:** `D-01 Rev.1` (`ADR-001-REV1`: Expo + Web/PWA + QR por igreja), `D-02` (`ADR-002`: RLS em tempo real) |
+| **5, 6, 7, 9. Seguir, Vínculo, Igreja (não-vídeo), Oração, Painel Soberano, Página Pública/QR** | Etapa 1 | Etapa 2 (Next.js Admin preservada) + Nova frente Web/PWA/SEO/QR + Etapa 3 (Expo) | **Portão 0 consolidado:** `D-01 Rev.1`, `D-02` (`ADR-002`) e `D-04` (`ADR-004`: só contadores internos limitados; contagens públicas ocultas inclusive na página Web) |
 | **8. Artista — Meu Espaço Artístico (não-vídeo)** | Etapa 1 | Etapa 3 (Expo) + Etapa 2 (Avaliação Soberana) | **Portão 0 consolidado:** `D-04` (`ADR-004`: métricas bloqueadas e contagens públicas ocultas na V1) |
-| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (escopo já aprovado) + Etapa 4 (vídeos) | **Portão Pré-Mídia:** `D-05` (vídeos E4); **`Busca PF-04`** (pendente apenas para eventual expansão de catálogo na E3/E4) |
+| **10. Busca Interna Determinística** | Etapa 1 | Etapa 3 (escopo já aprovado) + Etapa 4 (vídeos) | **Portão Pré-Mídia:** `D-05` (vídeos E4); **`Busca PF-04`** (pendente apenas para eventual expansão de catálogo) |
 | **12. Bloqueio, Denúncia e Notificações Essenciais** | Etapa 1 | Etapa 2/3 (vínculo/oração/perfis) + Etapa 4 (vídeos) | **Portão 0 consolidado:** `D-03` (`ADR-003`: política completa aprovada; `PF-03` fora da V1); **Portão Pré-Mídia:** `D-05` (eventos de vídeo) |
-| **11. Vídeos Curtos + Pipeline Bunny Stream** | **Etapa 4** | **Etapa 4** | **Portão Pré-Mídia (pré-E4 — PENDENTE):** **`D-05` (`PD-01, 03..06`, `OBS-32`) + `PF-01`** *(já aplicando `ADR-001`, `ADR-003` e `ADR-004`)* |
+| **11. Vídeos Curtos + Pipeline Bunny Stream** | **Etapa 4** | **Etapa 4** | **Portão Pré-Mídia (pré-E4 — PENDENTE):** **`D-05` (`PD-01, 03..06`, `OBS-32`) + `PF-01`** *(já aplicando `ADR-001 Rev.1`, `ADR-003` e `ADR-004`)* |

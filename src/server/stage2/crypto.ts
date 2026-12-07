@@ -1,6 +1,9 @@
 // ============================================================================
 // ARKA EX — Stage 2 Server Password Hashing & Runtime Configuration
-// Server-side scrypt password hashing + ephemeral JWT fallback (no hardcoded secrets)
+// ISOLATED BUILD ADAPTER NOTICE:
+//   - Local scrypt hashing and local HS256 JWT issuance belong strictly to the
+//     isolated PGlite build adapter (Stage 2 sandbox).
+//   - They DO NOT replace production Supabase Auth / GoTrue or GoTrue MFA.
 // ============================================================================
 
 import crypto from 'node:crypto';
@@ -12,7 +15,13 @@ import {
 let ephemeralRuntimeJwtSecret: string | null = null;
 
 export interface Stage2RuntimeConfig {
-  mode: 'supabase_remote' | 'isolated_pglite';
+  /** Strictly 'isolated_pglite' while backed by PGlite + local credential adapter. */
+  mode: 'isolated_pglite';
+  adapterKind: 'isolated_pglite_local_auth';
+  /** Indicates only whether SUPABASE_* env vars are present; does NOT mean remote DB/GoTrue is wired. */
+  remoteSupabaseConfigured: boolean;
+  /** Always false in the PGlite adapter (plaintext TOTP secret & demo seed data are NOT production-ready). */
+  productionAuthReady: false;
   supabaseUrl: string | null;
   supabaseAnonKey: string | null;
   supabaseServiceRoleKey: string | null;
@@ -22,6 +31,12 @@ export interface Stage2RuntimeConfig {
 }
 
 export function getStage2RuntimeConfig(): Stage2RuntimeConfig {
+  if (process.env.ARKA_FAIL_IF_ISOLATED_ADAPTER === 'true') {
+    throw new Error(
+      'ISOLATED_PGLITE_ADAPTER_ACTIVE_REMOTE_NOT_WIRED: Stage 2 currently runs only on the isolated PGlite adapter.',
+    );
+  }
+
   const supabaseUrl = process.env.SUPABASE_URL?.trim() || null;
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim() || null;
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
@@ -36,10 +51,17 @@ export function getStage2RuntimeConfig(): Stage2RuntimeConfig {
     jwtSecret = ephemeralRuntimeJwtSecret;
   }
 
-  const isRemote = Boolean(supabaseUrl && supabaseAnonKey && supabaseServiceRoleKey && envJwtSecret);
+  const remoteSupabaseConfigured = Boolean(
+    supabaseUrl && supabaseAnonKey && supabaseServiceRoleKey && envJwtSecret,
+  );
 
   return {
-    mode: isRemote ? 'supabase_remote' : 'isolated_pglite',
+    // Honest runtime declaration: PGlite engine + local auth adapter ALWAYS operates in isolated_pglite mode
+    // regardless of whether SUPABASE_* env vars are present in the environment.
+    mode: 'isolated_pglite',
+    adapterKind: 'isolated_pglite_local_auth',
+    remoteSupabaseConfigured,
+    productionAuthReady: false,
     supabaseUrl,
     supabaseAnonKey,
     supabaseServiceRoleKey,

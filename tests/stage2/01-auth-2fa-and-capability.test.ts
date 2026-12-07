@@ -276,5 +276,72 @@ describe('Stage 2 — 01 Auth, RFC 6238 2FA, Capability Isolation, Rate Limit 2B
     expect(nextHealthRes.status).toBe(200);
     const nextHealthJson = await nextHealthRes.json();
     expect(nextHealthJson.stage).toBe('stage2_admin_ready');
+    expect(nextHealthJson.mode).toBe('isolated_pglite');
+    expect(nextHealthJson.adapterKind).toBe('isolated_pglite_local_auth');
+    expect(nextHealthJson.productionAuthReady).toBe(false);
+  });
+
+  it('never misreports supabase_remote when env vars are set while running PGlite, and disables bootstrap/status outside isolated adapter', async () => {
+    const prevEnv = {
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      SUPABASE_JWT_SECRET: process.env.SUPABASE_JWT_SECRET,
+      ARKA_FAIL_IF_ISOLATED_ADAPTER: process.env.ARKA_FAIL_IF_ISOLATED_ADAPTER,
+    };
+
+    try {
+      process.env.SUPABASE_URL = 'https://example-project.supabase.co';
+      process.env.SUPABASE_ANON_KEY = 'anon-placeholder-key';
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-placeholder-key';
+      process.env.SUPABASE_JWT_SECRET = 'jwt-secret-placeholder-value';
+      delete process.env.ARKA_FAIL_IF_ISOLATED_ADAPTER;
+
+      const cfgWithEnv = getStage2RuntimeConfig();
+      expect(cfgWithEnv.mode).toBe('isolated_pglite');
+      expect(cfgWithEnv.adapterKind).toBe('isolated_pglite_local_auth');
+      expect(cfgWithEnv.remoteSupabaseConfigured).toBe(true);
+      expect(cfgWithEnv.productionAuthReady).toBe(false);
+
+      const healthWithEnv = await handleStage2AdminRequest(
+        new Request('http://localhost:3000/api/health'),
+        { db, rateLimiter, config: cfgWithEnv },
+      );
+      const healthBody = await healthWithEnv.json();
+      expect(healthBody.mode).toBe('isolated_pglite');
+      expect(healthBody.remoteSupabaseConfigured).toBe(true);
+      expect(healthBody.productionAuthReady).toBe(false);
+
+      process.env.ARKA_FAIL_IF_ISOLATED_ADAPTER = 'true';
+      expect(() => getStage2RuntimeConfig()).toThrow(
+        /ISOLATED_PGLITE_ADAPTER_ACTIVE_REMOTE_NOT_WIRED/,
+      );
+
+      // Simulate non-isolated adapter config -> isolated-only endpoints must fail closed (403)
+      const nonIsolatedCfg = {
+        ...cfgWithEnv,
+        adapterKind: 'external_supabase_expected' as unknown as 'isolated_pglite_local_auth',
+      };
+      const blockedStatus = await handleStage2AdminRequest(
+        new Request('http://localhost:3000/api/auth/status'),
+        { db, rateLimiter, config: nonIsolatedCfg },
+      );
+      expect(blockedStatus.status).toBe(403);
+
+      const blockedClaim = await handleStage2AdminRequest(
+        new Request('http://localhost:3000/api/auth/bootstrap-claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: 'ShouldNotRun!' }),
+        }),
+        { db, rateLimiter, config: nonIsolatedCfg },
+      );
+      expect(blockedClaim.status).toBe(403);
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });

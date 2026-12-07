@@ -1,37 +1,43 @@
 # 10. Consolidação Documental do Portão 0 — Arca EX
 
-**Data:** 06/12/2026  
+**Data original:** 06/12/2026 *(Atualização formal da `D-01` em **07/12/2026**)*  
 **Tipo:** Consolidação formal das decisões do **Portão 0** aprovadas pelo fundador (`D-01` a `D-04`)  
-**Estado de Execução:** **DOCUMENTAÇÃO CONSOLIDADA — ZERO IMPLEMENTAÇÃO INICIADA.** Esta consolidação prepara o repositório para auditoria independente do ChatGPT e posterior validação formal do fundador antes de qualquer autorização da **Etapa 1**.
+**Estado de Governança:** As Etapas 1 e 2 foram executadas em ambiente isolado sobre a decisão original de 06/12/2026 e **não são alteradas retroativamente**. Em 07/12/2026, o fundador aprovou a revisão da **`D-01` (`ADR-001 Rev.1`)**, consolidada documentalmente **sem implementação de código desta ampliação nesta etapa**.
 
 ---
 
 ## 10.1 Matriz Consolidada das Decisões Aprovadas no Portão 0
 
-| ID | Tema | Decisão Aprovada pelo Fundador | ADR Oficial | Impacto Imediato nas Etapas |
+| ID | Tema | Decisão Aprovada pelo Fundador | ADR Oficial | Impacto nas Etapas |
 |---|---|---|---|---|
-| **D-01** | **Superfície do usuário final** | **Alternativa A:** Usuários finais e visitantes utilizam **exclusivamente o aplicativo Expo (Android/iOS)**. Painéis administrativos permanecem em **Next.js**. **Não haverá interface pública Web** para usuários finais na V1. | [`ADR-001`](./adrs/ADR-001-D01-superficie-usuario-final.md) | Fixa exatamente 2 clientes na V1 (`Expo` usuário final/visitante + `Next.js` Admin/Soberano) e circunscreve futuro player de Etapa 4 ao mobile Expo. |
-| **D-02** | **Troca de contexto entre igrejas** | **Alternativa A:** Contexto institucional validado **em tempo real no PostgreSQL/RLS**. Toda operação protegida verifica validade atual do vínculo e do contexto selecionado; revogações bloqueiam novas operações imediatamente, sem depender de validade de claims antigos de JWT. | [`ADR-002`](./adrs/ADR-002-D02-troca-contexto-institucional-rls.md) | Define contrato de `authorize_14_links(...)` na `Etapa 1`, fluxo de contexto no `App Expo` (`Etapa 3`) e testes obrigatórios de revogação imediata (`Etapas 1, 3, 5`). |
+| **D-01** | **Portas de entrada e superfícies de acesso (`Rev.1` — 07/12/2026)** | **Revisada e Ampliada (07/12/2026):** 3 portas integradas: **(1)** App **Expo** Android/iOS; **(2)** **Navegador Web/PWA** com páginas públicas individuais e indexáveis de igrejas (URL/slug exclusivos, identidade visual, programação, contatos, SEO/metadados/`sitemap`, descoberta no Google, login/cadastro preservando igreja de origem e redirecionamento pós-auth, instalação PWA); **(3)** **QR Code exclusivo por igreja** (dinâmico, baixar/compartilhar), direcionando à igreja sem conceder vínculo ou permissão automática. *(Histórico preservado: em 06/12/2026 foi aprovada a Alternativa A — Expo único — que regeu E1 e E2).* | [`ADR-001 Rev.1`](./adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) *(histórico em [`ADR-001`](./adrs/ADR-001-D01-superficie-usuario-final.md))* | Preserva E1 e E2 intactas; adiciona nova frente Web/PWA + SEO + QR Code pré-E3 (ou integrada ao plano das próximas etapas), integra *deep/universal links* na E3 e adiciona dependência `D-01 × D-05 (PD-03)` na E4. |
+| **D-02** | **Troca de contexto entre igrejas** | **Alternativa A:** Contexto institucional validado **em tempo real no PostgreSQL/RLS**. Toda operação protegida verifica validade atual do vínculo e do contexto selecionado; revogações bloqueiam novas operações imediatamente, sem depender de validade de claims antigos de JWT. | [`ADR-002`](./adrs/ADR-002-D02-troca-contexto-institucional-rls.md) | Define contrato de `authorize_14_links(...)` na `Etapa 1`, fluxo de contexto no `App Expo`/`Web` e testes obrigatórios de revogação imediata (`Etapas 1, 2, 3, 5`). |
 | **D-03** | **Moderação e denúncias** | **Alternativa B + Política Operacional Aprovada:** Controle central pela administração; notificação/participação do autor apenas em vídeos e comentários (a partir da E4) quando necessários esclarecimentos/correções; autor nunca decide sozinho nem apaga/encerra registro; identidade do denunciante oculta; denúncia isolada não remove conteúdo automaticamente; 4 prioridades com exemplos orientativos de classificação e **metas operacionais** (Crítica `2h`, Alta `24h`, Normal `3 dias úteis`, Baixa `5 dias úteis` — **não garantias ininterruptas**); 6 sanções proporcionais + medidas preventivas graves; 5 estados auditáveis (`Recebida → Em análise → Aguardando esclarecimentos → Decisão tomada → Encerrada`). **Exclui `Busca PF-03` (Observador)** e mantém duração de restrições/suspensões temporárias e contestação/revisão como pendências futuras. | [`ADR-003`](./adrs/ADR-003-D03-moderacao-denuncias-v1.md) | Consolida schema/auditoria de moderação (`E1`), fila central no Painel Soberano (`E2`), denúncia/acompanhamento (`E3`) e regras de esclarecimento para vídeos/comentários (`E4` pós-Portão Pré-Mídia), sem fixar prazos técnicos arbitrários para itens pendentes. |
-| **D-04** | **Contagens e métricas** | **Decisão Aprovada:** Liberar **somente contadores operacionais internos e limitados para o proprietário** (totais de usuários, igrejas e vínculos ativos). Manter **bloqueadas métricas de igreja e artista na V1**. Manter **analytics avançado fora da V1**. **Ocultar todas as contagens públicas na V1** (curtidas, visualizações, seguidores e demais números de engajamento). | [`ADR-004`](./adrs/ADR-004-D04-contagens-e-metricas-v1.md) | Libera contadores soberanos simples na `E2` (com 2FA), bloqueia métricas em Igreja/Artista (`E2`/`E3`) e proíbe exibição/retorno de contagens públicas em `E3`/`E4`/`E5`. |
+| **D-04** | **Contagens e métricas** | **Decisão Aprovada:** Liberar **somente contadores operacionais internos e limitados para o proprietário** (totais de usuários, igrejas e vínculos ativos). Manter **bloqueadas métricas de igreja e artista na V1**. Manter **analytics avançado fora da V1**. **Ocultar todas as contagens públicas na V1** (curtidas, visualizações, seguidores e demais números de engajamento). | [`ADR-004`](./adrs/ADR-004-D04-contagens-e-metricas-v1.md) | Libera contadores soberanos simples na `E2` (com 2FA), bloqueia métricas em Igreja/Artista (`E2`/`E3`) e proíbe exibição/retorno de contagens públicas inclusive nas **páginas públicas Web/PWA de igrejas**, no App Expo e na E4/E5. |
 
 ---
 
 ## 10.2 Portões e Pendências Remanescentes (Isolados e Não Aprovados por Omissão)
 
 1. **Portão Pré-Mídia (obrigatório antes da Etapa 4 — não bloqueia Etapas 1, 2 e 3 sem vídeo):**
-   - **`D-05` (`GX Vídeos PD-01, PD-03, PD-04, PD-05, PD-06` + `OBS-32`):** permanece **pendente**. *(Observação: em função de `D-01 = Alternativa A`, `PD-03` concentra-se exclusivamente na estratégia/tecnologia de player mobile no Expo).*
+   - **`D-05` (`GX Vídeos PD-01, PD-03, PD-04, PD-05, PD-06` + `OBS-32`):** permanece **pendente**. *(Observação atualizada por `ADR-001 Rev.1`: `PD-03` exige definir também se vídeos publicados na Etapa 4 ficarão apenas no Expo ou também na página pública Web/PWA da igreja).*
    - **`PF-01` (Bunny Stream):** confirmação contratual e técnica pendente antes da Etapa 4.
    - *(As dependências `D-03` e `D-04` aplicáveis a vídeos/comentários/contagens já estão resolvidas pelo Portão 0).*
-2. **Pendência Específica de Busca (`Etapa 3` / `Etapa 4` — não bloqueia Portão 0 nem Etapas 1–2):**
-   - **`Busca PF-04`:** confirmação da composição ampliada do Catálogo Interno (até confirmação, busca na E3 cobre estritamente perfis/conteúdos já aprovados).
-3. **Pendências Operacionais de Definição Futura em `D-03` (`ADR-003` §4.1 — sem invenção ou fixação técnica de prazos):**
+2. **Pendências de Definição Técnica/Produto da Nova `D-01` (Antes de Codificar Web Pública / PWA / QR):**
+   - Domínio canônico público + configuração de Universal Links / App Links (`Expo ↔ Web`);
+   - Regra de exibição e indexação SEO para igrejas ainda com `verification_status = 'pending'` vs `'verified'`;
+   - Fronteira exata de ações autenticadas permitidas no navegador/PWA após redirecionamento vs redirecionamento ao App Expo;
+   - Impacto em `D-05 (PD-03)` quando a Etapa 4 for avaliada.
+3. **Pendência Específica de Busca (`Etapa 3` / `Etapa 4` — não bloqueia Portão 0 nem Etapas 1–2):**
+   - **`Busca PF-04`:** confirmação da composição ampliada do Catálogo Interno (até confirmação, busca cobre estritamente perfis/conteúdos já aprovados).
+4. **Pendências Operacionais de Definição Futura em `D-03` (`ADR-003` §4.1 — sem invenção ou fixação técnica de prazos):**
    - Duração exata das restrições temporárias;
    - Duração exata das suspensões temporárias;
    - Existência, condições e procedimento de contestação ou revisão de sanções.
-4. **Itens Estritamente Fora da V1:**
+5. **Itens Estritamente Fora da V1:**
    - **`Busca PF-03` (Observador de Uso e Segurança):** expressamente mantido **fora da V1** sem autorização específica (`D-03`).
    - **`GX Analytics Engine`, métricas de igreja/artista e contagens públicas:** mantidos bloqueados/ocultos na V1 (`D-04`, Categoria B).
+   - **QR Code para vínculo/aprovação/permissão automáticos:** proibido (`OBS-02`/`OBS-26`, Categoria E) — QR Code aprovado na `D-01 Rev.1` é exclusivamente atalho de descoberta/direcionamento para a página da igreja.
    - **Bloco `D2` (`GX Orbital`), Bloco `D3` (`GX IA EX` + `Motores §13.6`), Busca Externa YouTube/IA, Plano Premium/Pagamentos/VAST/Booster/Rádio Online:** fora da V1.
 
 ---
@@ -45,6 +51,6 @@
 ---
 
 ## 10.4 Declaração de Limites e Verificação de Integridade
-- **Zero código implementado:** `src/`, `package.json`, configurações e infraestrutura permanecem intactos; nenhuma migration SQL foi criada e a **Etapa 1 NÃO foi iniciada**.
-- **Zero alteração externa:** `gospelx-ex`, Notion oficial e Supabase permanecem intocados.
-- **Próximo passo governado:** submissão desta consolidação documental à auditoria independente do ChatGPT e posterior validação formal do fundador antes de autorizar a Etapa 1.
+- **Preservação das Etapas 1 e 2 + Zero código da Nova `D-01`:** o escopo e as entregas já concluídas em sandbox das Etapas 1 e 2 permanecem intactos; **nenhum código de páginas públicas Web/PWA, SEO, `sitemap` ou gerador de QR Code da `D-01 Rev.1` foi implementado nesta consolidação**.
+- **Zero alteração externa:** `gospelx-ex`, Notion oficial e Supabase remoto permanecem intocados.
+- **Próximo passo governado:** submissão desta consolidação da `D-01 Rev.1` (e da revisão de clareza da Etapa 2) para auditoria independente e resolução das dependências listadas em §10.2 item 2 antes de autorizar qualquer nova construção.
