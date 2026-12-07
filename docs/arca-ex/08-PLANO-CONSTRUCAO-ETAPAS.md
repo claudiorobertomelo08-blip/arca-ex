@@ -94,6 +94,7 @@ Em respeito à regra de não alterar retroativamente as Etapas 1 e 2 e não inic
   3. **PWA Instalável:** manifesto Web App + experiência instalável no navegador, garantindo cache offline seguro **apenas** de ativos públicos estáticos (jamais cacheando dados privados ou administrativos).
   4. **Autenticação com Preservação de Igreja de Origem:** fluxos de cadastro/login preservando `origin_church` e redirecionando o usuário à igreja procurada após autenticação (sem criar vínculo automático).
   5. **QR Code Exclusivo no Painel da Igreja:** geração dinâmica do QR Code apontando exclusivamente à URL pública da igreja, com opções de baixar e compartilhar no painel administrativo — mantendo bloqueado qualquer auto-vínculo ou concessão de cargo via QR (`OBS-02`/`OBS-26`).
+- **Pacote completo de especificação funcional, fluxogramas, matrizes e pendências (`D2B-01` a `D2B-06`):** [`etapa-2b-especificacao/00-ESPECIFICACAO-ETAPA-2B.md`](./etapa-2b-especificacao/00-ESPECIFICACAO-ETAPA-2B.md) e [`05-REGISTRO-DECISOES-PENDENTES-E2B.md`](./etapa-2b-especificacao/05-REGISTRO-DECISOES-PENDENTES-E2B.md).
 
 ---
 

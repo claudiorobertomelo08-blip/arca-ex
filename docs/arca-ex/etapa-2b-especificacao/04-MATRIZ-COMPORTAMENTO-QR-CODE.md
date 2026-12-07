@@ -1,0 +1,34 @@
+# Matriz de Comportamento e Casos de Borda do QR Code por Igreja — Etapa 2B
+
+**Referência:** [`00-ESPECIFICACAO-ETAPA-2B.md`](./00-ESPECIFICACAO-ETAPA-2B.md) · [`01-FLUXOGRAMAS-ENTRADA-IGREJA.md`](./01-FLUXOGRAMAS-ENTRADA-IGREJA.md) · `ADR-001 Rev.1` · `ADR-002` · `OBS-02` · `OBS-26`  
+**Princípio Inviolável (`[Decisão Consolidada]`):** O QR Code aponta **exclusivamente** para a identificação pública da igreja. Ele **NUNCA** cria vínculo, **NUNCA** aprova vínculo, **NUNCA** eleva permissão e **NUNCA** carrega token de acesso ou convite automático.
+
+---
+
+## 1. Especificação Funcional do Módulo QR Code no Painel da Igreja
+
+| Capacidade / Requisito | Comportamento Especificado | Segurança, Auditoria e Limites | Classificação |
+|---|---|---|---|
+| **Quem pode visualizar, baixar e compartilhar o QR no Painel** | Operadores autorizados da própria igreja no Painel Institucional (`web_admin`) com `authorize_14_links('church_admin', p_church_id, NULL, NULL, 'churches', 'manage_church', 'read', 'institutional_admin', 'church', 'church')` (em tempo real via `ADR-002`). | Bloqueado (`403`) para `web_consumer`, `mobile`, membros sem cargo administrativo ou administradores de outra igreja. | **`[Proposta]`** |
+| **Conteúdo codificado no QR Code** | URL pública canônica da igreja sem segredos:<br>• **Alternativa D2B-04 (A — Recomendada):** `https://<dominio>/i/<church_uuid>` (imutável; resolve `302` → `/igrejas/<slug-atual>?src=qr`)<br>• **Alternativa D2B-04 (C):** `https://<dominio>/igrejas/<slug>` + histórico `church_slug_redirects` (`301`) | Proibido incluir tokens JWT, segredos HMAC de convite automático, `?autoApprove=true` ou dados pessoais do administrador emissor. | **`[Alternativa · D2B-04]` / `[Proposta Recomendada]`** |
+| **Geração dinâmica** | Renderização determinística por biblioteca padrão (sem armazenar imagens PNG/SVG permanentes no Storage nem depender de API externa de terceiros como Google Chart API). | Zero vazamento de endereço IP/identidade da igreja para terceiros ao gerar QR. | **`[Proposta]`** |
+| **Download em `SVG`** | Arquivo vetorial puro (`church-qr-<slug>.svg`) com módulo limpo, alto contraste e *quiet zone* de 4 módulos para impressão gráfica (telões, banners, placas). | Sanitização do nome de arquivo derivado de `slug`; disponível apenas para sessão autorizada no Painel da Igreja. | **`[Proposta]`** |
+| **Download em `PNG`** | Imagem raster de alta resolução (ex.: `1024×1024 px`, fundo branco sólido + QR preto `#0F172A`/`#000000` + *quiet zone*, opcionalmente com legenda visual limpa fora da matriz do QR). | Gerado localmente no navegador ou endpoint autenticado protegido por rate limit (`60 req/min`). | **`[Proposta]`** |
+| **Compartilhamento** | Botão *"Copiar link oficial da igreja"* + ação *"Compartilhar"* via `navigator.share()` (com fallback copiar link) enviando URL canônica oficial (`/igrejas/<slug>` ou `/i/<church_uuid>`). | Compartilha apenas endereço público; jamais compartilha links internos do painel `/admin/*`. | **`[Decisão Consolidada]` / `[Proposta]`** |
+
+---
+
+## 2. Matriz de Cenários e Casos de Borda ao Escanear o QR Code
+
+| Cenário / Caso de Borda | Comportamento Esperado | Proteção / Regra Aplicada | Classificação |
+|---|---|---|---|
+| **1. Visitante sem App Expo e sem conta ARKA EX** | Escaneia QR → abre no navegador `/igrejas/[slug]?src=qr` (projeção pública estrita); pode ler bio/horários/contatos, instalar PWA ou clicar *"Criar conta"* (`origin_church` preservado). | Zero registro gravado no banco durante visualização passiva; retorno pós-cadastro volta para `/igrejas/[slug]` sem auto-vínculo. | **`[Decisão Consolidada]`** |
+| **2. Usuário já autenticado no navegador (`web_consumer`), sem vínculo com a igreja** | Escaneia QR → abre `/igrejas/[slug]?src=qr` autenticado; vê ações de **Seguir** e **Solicitar Vínculo** (se `accepting_memberships = true`). | Mesmo vindo de QR, `church_memberships` **não** é criado até clique explícito e nasce sempre como `'pending'`. | **`[Decisão Consolidada]`** |
+| **3. Usuário com vínculo `active` na igreja** | Escaneia QR → abre página da igreja (ou App Expo via Universal/App Link na E3); estado real confirma vínculo `active` e libera ações elegíveis (`D2B-03`). | Validação em tempo real no PostgreSQL/RLS (`ADR-002`). | **`[Decisão Consolidada]`** |
+| **4. Usuário cujo vínculo ou cargo foi REVOGADO / BLOQUEADO recentemente** | Escaneia QR → vê no máximo a projeção pública (ou erro `403` se tentar mutação/operação privada); tentativa de forjar vínculo via QR falha no servidor. | `ADR-002`: revogação imediata independente de JWT antigo; `request_church_membership` bloqueia status `blocked`. | **`[Decisão Consolidada]`** |
+| **5. Usuário tentando manipular URL/parâmetros do QR para auto-aprovação (`?role=admin`, `?auto_join=1`, `?bypass=true`)** | Servidor **ignora completamente** qualquer parâmetro de privilégio ou aprovação; endpoint `/i/[id]` apenas valida existência/estado e redireciona para URL limpa `/igrejas/<slug>`. | `OBS-02` / `OBS-26`: impossibilidade estrutural de auto-vínculo ou autopromoção via URL/QR. | **`[Decisão Consolidada]`** |
+| **6. Igreja alterou o `slug` após impressão de QR Codes físicos** | • **Com D2B-04 (A — `/i/<church_uuid>`):** QR continua funcionando 100% e redireciona automaticamente para `/igrejas/<novo-slug>`.<br>• **Sem D2B-04 (A) ou tabela `church_slug_redirects`:** QR antigo retornaria `404` (`[Risco]`). | Mitigado pela adoção de `/i/<church_uuid>` (e/ou `church_slug_redirects`). | **`[Risco]` / `[Alternativa · D2B-04]`** |
+| **7. Igreja com `verification_status = 'pending'` quando alguém escaneia QR gerado no painel** | • **Com D2B-02 (`2A` Rec.):** Abre página pública com banner *"Cadastro em verificação institucional"* e `noindex, nofollow`.<br>• **Com D2B-02 (`2B`):** QR ainda não abre página pública (`404`/aviso neutro) até aprovação soberana. | Coerência estrita entre status de verificação no Painel Soberano e comportamento do QR. | **`[Alternativa · D2B-02]`** |
+| **8. Igreja `rejected` ou desativada (`deleted_at IS NOT NULL`)** | Escaneia QR antigo → servidor retorna `404` / tela neutra *"Esta página institucional não está disponível no momento"*, `X-Robots-Tag: noindex, nofollow`. | Nunca vaza motivo de moderação/rejeição nem dados residuais da igreja desativada. | **`[Proposta]`** |
+| **9. Igreja com `accepting_memberships = false`** | Escaneia QR → abre página pública normalmente (se elegível); botão de solicitar vínculo fica desabilitado com aviso informativo. | Visitante ainda consulta programação/contatos; `request_church_membership` rejeitado no backend. | **`[Proposta]`** |
+| **10. Usuário já possui App Expo instalado (Etapa 3 futura)** | Sistema operacional intercepta `/i/*` ou `/igrejas/*` via Universal Links (iOS) / App Links (Android) e abre diretamente a tela da igreja no app nativo. | Nenhuma rota `/admin/*` ou `/soberano/*` é listada em `AASA` / `assetlinks.json`. | **`[Proposta]`** |
