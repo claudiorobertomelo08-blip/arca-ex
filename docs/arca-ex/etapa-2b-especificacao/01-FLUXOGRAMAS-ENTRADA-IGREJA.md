@@ -22,8 +22,9 @@
         +--> Igreja deleted_at IS NOT NULL ou rejected
         |       --> HTTP 404/410 + meta noindex (sem dados privados/internos)
         |
-        +--> Igreja elegível (conforme decisão D2B-02)
-                --> HTTP 200: Exibe Identidade Visual, Bio, Horários, Contatos Públicos, Avisos (não-vídeo)
+        +--> Igreja pending (D2B-02 2A): HTTP 200 c/ banner de verificacao + `noindex, nofollow` (FORA do sitemap; SEM Disallow no robots.txt; SEM QR Code ativo D2B-07)
+        +--> Igreja verified (D2B-02 2A): HTTP 200 c/ `index, follow` + presente no sitemap.xml
+                --> Exibe Identidade Visual, Bio, Horários, Contatos Públicos, Avisos (não-vídeo)
                 |
                 +--> Visitante quer apenas consultar informações -> Fim (zero registro no banco)
                 +--> Visitante instala PWA (se suportado pelo navegador)
@@ -37,20 +38,21 @@
 ## Fluxo 2 — Pessoa Chega pelo QR Code ou Endereço de Convite da Igreja
 
 ```
-[1. Igreja cadastrada disponibiliza QR Code individual / endereço de convite oficial]
+[1. Igreja `verified` (após confirmação do gestor — D2B-07) disponibiliza QR Code individual / convite oficial]
         |
         v
-[2. Pessoa escaneia QR Code ou acessa endereço de convite: /i/<church_uuid>?c=<invite_ref> (ou /convite/<invite_ref>)]
+[2. Pessoa escaneia QR Code ou acessa endereço imutável: /i/<church_uuid>?c=<invite_code> (D2B-04 Alt. A)]
         |
         +--> Se App Expo (Etapa 3) estiver instalado e Universal/App Link associado:
         |       --> Abre App Expo nativo no contexto do convite daquela igreja
-        |       --> Exige login/cadastro (se deslogada) + Confirmação Expressa -> ativa vínculo básico -> experiência da igreja
+        |       --> Exige login/cadastro (se deslogada) + 5 condições cumulativas + Confirmação Expressa -> ativa vínculo básico -> experiência da igreja
         |
         +--> No Navegador Web / PWA:
-                --> Servidor valida <church_uuid> + <invite_ref>:
-                      - Igreja inexistente / deleted_at IS NOT NULL / rejected -> Tela neutra indisponível (404)
-                      - Convite desativado/revogado (D2B-09) ou pendente bloqueado (D2B-07) -> Exibe página pública sem auto-aceite (ou aviso neutro)
-                      - Convite válido -> Exibe convite da Igreja (sem criar NENHUM vínculo ainda!)
+                --> Servidor valida <church_uuid> + <invite_code>:
+                      - Igreja inexistente / deleted_at IS NOT NULL / rejected -> Tela neutra indisponível (404/410)
+                      - Igreja `pending` ou com verificação perdida (D2B-07) -> Bloqueio neutro (não gera/ativa QR nem aceita auto-vínculo)
+                      - `accepting_memberships = false` ou convite pausado/rotacionado/revogado (D2B-09) -> Exibe aviso neutro de convite inativo (sem alterar página pública nem vínculos ativos)
+                      - Convite válido em igreja `verified` -> Exibe convite da Igreja (sem criar NENHUM vínculo ainda!)
                                            |
                                            +--> Pessoa NÃO autenticada -> vai para Fluxos 3 ou 4 preservando origin + invite_ref
                                            +--> Pessoa JÁ autenticada -> vai direto para Confirmação Expressa (Fluxo 6A)
@@ -152,13 +154,12 @@
         [POST server-side -> RPC `accept_church_invite(church_id, invite_ref, confirmed=true)` em ROLE authenticated]
                 |
                 v
-        [Validações atômicas no PostgreSQL:]
-          1. Identidade (`auth.uid()`) e conta `active` (`deleted_at IS NULL`);
-          2. Igreja destino existente, `deleted_at IS NULL` e elegível (`accepting_memberships` / `D2B-07`);
-          3. Condições do convite válido (`D2B-09`);
-          4. Ausência de bloqueio (`status = 'blocked'`) naquela igreja;
-          5. Prevenção de duplicidade (`idx_memberships_active_pending_blocked_unique`) + regra `D2B-08` para estado prévio;
-          6. Preservação integral de quaisquer outros vínculos em OUTRAS igrejas (não remove nem substitui);
+        [Validações atômicas no PostgreSQL (5 condições cumulativas + D2B-08):]
+          1. Identidade (`auth.uid()`) e conta `active` (`deleted_at IS NULL`) + confirmação expressa;
+          2. Igreja destino existente, `deleted_at IS NULL`, `verification_status = 'verified'` (`D2B-07`) e `accepting_memberships = true` (`D2B-09`);
+          3. Convite específico ativo e válido (não pausado/rotacionado/revogado — `D2B-09`);
+          4. Estado prévio naquela igreja conforme `D2B-08` (Alt. `8A`): `'active'` mantém sem duplicar nem alterar cargos; `'blocked'` rejeitado; `'removed_by_church'` e `'rejected'` exigem reabilitação/avaliação manual; `'pending'` e `'ended_by_user'` permitem ativação/retorno com confirmação expressa;
+          5. Prevenção de duplicidade (`idx_memberships_active_pending_blocked_unique`) + preservação integral de outros vínculos em OUTRAS igrejas;
                 |
                 +--> Falha em qualquer validação -> Rejeita sem criar vínculo nem alterar outros vínculos
                 |
@@ -205,8 +206,9 @@
         |       --> Vínculo e eventuais cargos na Igreja A permanecem 100% INTACTOS (sem remoção/substituição)
         |       --> Contextos A e B permanecem isolados (troca explícita de `p_context_church_id`)
         |
-        +--> Cenário 7.3: Vínculo do usuário na Igreja B foi REVOGADO / REMOVIDO / BLOQUEADO recentemente
+        +--> Cenário 7.3: Vínculo do usuário na Igreja B possui histórico restritivo ou encerrado (`D2B-08` Alt. `8A`)
                 --> Bloqueio IMEDIATO de operações protegidas na Igreja B (`403` via `ADR-002`)
-                --> Se status for `'blocked'`, novo acesso via QR/convite da Igreja B é NEGADO no servidor
-                --> Se estado for `'removed_by_church'`/`'rejected'`, segue regra definida em `D2B-08`
+                --> Se status for `'blocked'`, novo acesso via QR/convite ou solicitação manual é NEGADO no servidor
+                --> Se status for `'removed_by_church'` ou `'rejected'`, exige reabilitação/nova avaliação manual (QR não reativa automaticamente)
+                --> Se status for `'ended_by_user'`, permite retorno via convite autorizado válido mediante nova confirmação expressa e registro de origem
 ```

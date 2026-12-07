@@ -19,16 +19,18 @@
 
 ## 2. Fluxo Oficial Aprovado (Convite Institucional / QR Code)
 
-1. A igreja realiza seu cadastro institucional no ARKA EX (`public.churches`).
-2. O sistema disponibiliza o **QR Code individual** e o **endereço de convite institucional** daquela igreja.
+1. A igreja realiza seu cadastro institucional no ARKA EX (`public.churches`). Enquanto permanecer com `verification_status = 'pending'`, **não pode gerar nem ativar QR Code institucional** (`D2B-07`).
+2. Somente após atingir `verification_status = 'verified'`, o gestor autorizado da igreja confirma e disponibiliza o **QR Code individual** e o **endereço de convite institucional** (`/i/<church_uuid>?c=<invite_code>` — `D2B-04`). *(Histórico `[Superado]`: rascunho anterior antes de `D2B-07` admitia disponibilidade imediata pós-cadastro sem verificação).*
 3. A pessoa acessa pelo QR Code ou pelo endereço de convite correspondente.
 4. A pessoa realiza **login** ou **cadastro** (preservando a origem da igreja e do convite).
 5. A pessoa **confirma expressamente** que deseja participar daquela igreja como membro *(nunca há ingresso silencioso apenas por ler o QR ou abrir o link)*.
-6. O sistema valida no servidor:
-   - a identidade autenticada (`auth.uid()` + `accounts.status = 'active'` e `deleted_at IS NULL`);
-   - a igreja de destino (`deleted_at IS NULL` e elegibilidade ativa);
-   - as condições do convite institucional (convite válido/ativo, ausência de bloqueio `'blocked'` naquela igreja e ausência de vínculo ativo duplicado).
-7. O sistema cria automaticamente o vínculo institucional **`active`** em `public.church_memberships`, registrando sua origem institucional.
+6. O sistema valida no servidor as **5 condições cumulativas (`D2B-07` + `D2B-09`)** e as regras de estado prévio (`D2B-08`):
+   - **identidade autenticada** (`auth.uid()` + `accounts.status = 'active'` e `deleted_at IS NULL`) e **confirmação expressa** registrada;
+   - **igreja de destino `verified`** (`verification_status = 'verified' AND deleted_at IS NULL`) — se perdeu verificação, não aceita novos convites;
+   - **`accepting_memberships = true`** na igreja;
+   - **convite específico ativo e válido** (não pausado, rotacionado ou revogado conforme `D2B-09`);
+   - ausência de bloqueio (`'blocked'`), exigência de reabilitação/avaliação manual em `'removed_by_church'` / `'rejected'` (`D2B-08` Alt. `8A`) e prevenção de duplicidade para `'active'`.
+7. O sistema cria automaticamente o vínculo institucional **`active`** em `public.church_memberships` (ou promove `'pending'`/`'ended_by_user'` conforme `D2B-08`), registrando sua origem institucional.
 8. A pessoa é direcionada à experiência daquela igreja.
 
 ---
@@ -42,7 +44,7 @@
 5. **Zero cargos, funções, ministérios ou permissões administrativas pelo QR Code:** o QR Code/convite **NUNCA** insere registros em `membership_role_assignments`, `church_roles`, `church_ministries` ou `church_units` e **NUNCA** atribui autoridade administrativa, pastoral ou de moderação.
 6. **Somente permissões básicas de vínculo de membro:** a pessoa ingressa exclusivamente com o status de vínculo institucional **`active`** básico (`has_active_church_membership(church_id) = true`), mantendo **zero** permissões privilegiadas nos 14 elos.
 7. **Preservação integral dos 14 elos, RLS e validação em tempo real:** `authorize_14_links(...)`, validação de `p_context_church_id` em PostgreSQL/RLS, efeito imediato de revogações/remoções (`revoke_membership_or_role`) independente de JWT e sigilo/isolamento entre dados de igrejas permanecem 100% intactos.
-8. **Independência da verificação institucional da igreja:** o uso de QR Code ou convite **não** altera `churches.verification_status` e **não** transforma uma igreja `pending` em instituição `verified` (a verificação soberana permanece exclusiva do Painel Soberano com 2FA `aal2`).
+8. **Verificação institucional obrigatória e independente (`D2B-07`):** o uso de QR Code ou convite **não** altera `churches.verification_status` (a verificação soberana permanece exclusiva do Painel Soberano com 2FA `aal2`); além disso, igreja com `verification_status = 'pending'` **não pode gerar nem ativar QR Code**, somente igreja `verified` pode gerar/compartilhar QR (após confirmação do gestor) e aceitar auto-vínculos, e a **perda de verificação** cessa imediatamente a aceitação de novos vínculos por convite.
 9. **Preservação de múltiplos vínculos em outras igrejas:** o ingresso automático na Igreja B preserva intactos quaisquer vínculos (`active` ou `pending`) e cargos que a pessoa já possua nas Igrejas A, C, etc.
 10. **Proibição de remoção ou substituição automática de vínculos existentes:** aceitar um convite de nova igreja **jamais** encerra, remove ou substitui vínculos anteriores da pessoa em outras igrejas; cada igreja permanece isolada por contexto explícito (`ADR-002`).
 
@@ -54,7 +56,7 @@
 
 - **Permanece estritamente obrigatória a aprovação manual (`status = 'pending'` → `decide_church_membership` no Painel da Igreja)** em **todos** os meios de solicitação de vínculo que **não** utilizem um QR Code ou endereço de convite institucional autorizado e válido, incluindo:
   1. Solicitação iniciada pela **busca interna do App Expo** (descoberta orgânica fora de convite);
-  2. Solicitação iniciada na **página pública genérica da igreja** (ex.: chegada via Google ou navegação direta sem convite/QR autorizado ou caso a igreja tenha optado por desabilitar o convite automático naquele momento, conforme regras pendentes `D2B-09`);
+  2. Solicitação iniciada na **página pública genérica da igreja** (ex.: chegada via Google ou navegação direta sem convite/QR autorizado ou caso a igreja tenha desativado o convite específico mantendo `accepting_memberships = true`, conforme regras consolidadas em `D2B-09`);
   3. Qualquer solicitação direta à tabela/fluxo padrão `request_church_membership` fora do RPC controlado de aceite de convite.
 - Essa separação preserva o controle institucional quando alguém encontra a igreja apenas na vitrine aberta/busca sem portar o convite da própria comunidade.
 
@@ -81,9 +83,18 @@
 
 ---
 
-## 6. Condições, Exceções e Riscos Pendentes de Definição (Pré-Etapa 2B)
+## 6. Condições, Exceções e Controles Consolidados (`D2B-07`, `D2B-08` e `D2B-09` — `[Decisão Consolidada]`)
 
-Os detalhes operacionais que dependem de regra de produto permanecem registrados sem invenção em [`05-REGISTRO-DECISOES-PENDENTES-E2B.md`](../etapa-2b-especificacao/05-REGISTRO-DECISOES-PENDENTES-E2B.md):
-1. **`D2B-07` — Convite automático em igreja ainda com `verification_status = 'pending'`:** definir se uma igreja recém-cadastrada e ainda `pending` já pode receber membros automáticos por QR/convite ou apenas após `verification_status = 'verified'` (mantendo a verificação institucional independente do QR).
-2. **`D2B-08` — Exceções de reingresso por convite segundo estado prévio:** definir tratamento quando o usuário já tiver registro prévio na mesma igreja como `'pending'` (promoção imediata para `'active'` pelo convite ou recusa?), `'rejected'` ou `'removed_by_church'` (permite reingresso pelo convite ou exige reabilitação manual?), enquanto `'ended_by_user'` reativa novo registro e `'blocked'` permanece sempre bloqueado.
-3. **`D2B-09` — Controle, rotação/revogação de convite e relação com `accepting_memberships`:** definir se o link/QR de convite pode ser desativado/rotacionado pela igreja independentemente da busca aberta e qual o formato técnico do identificador do convite (URL pública + parâmetro/código de convite validável vs token de convite rotacionável).
+Todas as regras operacionais complementares de verificação, reingresso e controle de convites foram formalmente aprovadas pelo fundador em [`05-REGISTRO-DECISOES-PENDENTES-E2B.md`](../etapa-2b-especificacao/05-REGISTRO-DECISOES-PENDENTES-E2B.md):
+1. **`D2B-07` — Somente Igrejas Verificadas (`[Decisão Consolidada]`):** igreja `pending` pode realizar cadastro e acompanhar análise, **mas não pode gerar nem ativar QR Code institucional** (cadastro ≠ reconhecimento institucional). Apenas igreja `verified` pode gerar e compartilhar QR (após confirmação do gestor) e aceitar novos vínculos automáticos por convite; se perder verificação, cessa imediatamente a aceitação de novos convites enquanto suspensa/não verificada. *(Histórico `[Superado]`: `Opção 7A` que admitia QR/auto-vínculo enquanto `pending`).*
+2. **`D2B-08` — Exceções de Reingresso por Estado Prévio (`Alternativa 8A — [Decisão Consolidada]`):**
+   - `'active'`: mantém vínculo existente e seus cargos sem duplicar registro;
+   - `'blocked'`: impede ingresso automático e manual;
+   - `'removed_by_church'`: exige reabilitação/aprovação manual pela igreja (QR não reativa automaticamente);
+   - `'rejected'`: exige nova avaliação manual pela igreja (QR não reativa automaticamente);
+   - `'pending'`: convite autorizado válido + confirmação expressa permite ativação para `'active'`;
+   - `'ended_by_user'`: permite retorno mediante novo convite autorizado + confirmação expressa, preservando rastreabilidade de origem.
+3. **`D2B-09` — Controle, Rotação/Revogação e 5 Condições Cumulativas (`Alternativa 9A + Regra Complementar — [Decisão Consolidada]`):**
+   - Gestor autorizado da igreja `verified` pode pausar, reativar, rotacionar código (invalidando o anterior) ou revogar convites antigos **sem alterar a página pública**, preservando identificação por `church_uuid` + código validável (`D2B-04`);
+   - **Dois níveis independentes:** (a) desativar `accepting_memberships` bloqueia entradas por QR e solicitações públicas sem alterar vínculos ativos existentes; (b) controle específico do convite permite pausar/reativar/rotacionar apenas o QR sem precisar bloquear solicitações públicas quando `accepting_memberships = true`;
+   - **5 condições cumulativas obrigatórias para vínculo via QR:** (1) igreja `verified`, (2) `accepting_memberships` ativo, (3) convite específico ativo e válido, (4) pessoa autenticada/cadastrada e (5) confirmação expressa da pessoa.

@@ -14,18 +14,18 @@ Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A
 |                                                                       |
 |  [1] App Nativo Expo        [2] Navegador Web / PWA     [3] QR Code   |
 |      (Android/iOS — E3)         (Etapa 2B — Domínio 1A)    e Convite    |
-|  - Usuário final & visitante - Páginas públicas SEO de  Exclusivos/Igr.|
-|  - Universal/App Links         igrejas (/igrejas/slug) - Dinâmico SVG/|
-|  - Busca interna, Seguir,    - Identidade, programação,  PNG/Compartilh.|
-|    Vínculos manuais/convite    contatos, metadata,sitemap - Vínculo active|
-|  - Meu Espaço Artístico      - Auth c/ origem+convite   básico SÓ c/  |
-|  - Vídeos Curtos (E4 pós       + confirm. expressa/PWA  confirm. expr. |
-|    D-05 + PF-01)             - Rota SEO != Convite (/i/) (ZERO cargos!) |
-|  * NUNCA dados financeiros *                                           |
+|  - Usuário final & visitante - Páginas públicas (verified Exclusivos/Igr.|
+|  - Universal/App Links         index; pending noindex)   - SÓ verified  |
+|  - Busca interna, Seguir,    - Identidade, programação,  (D2B-07) e     |
+|    Vínculos manuais/convite    contatos, metadata,sitemap  church_uuid  |
+|  - Meu Espaço Artístico      - Auth origem+convite +     (D2B-04)     |
+|  - Vídeos Curtos (E4 pós       paridade D2B-03/05 (incl. - 5 condições  |
+|    D-05 + PF-01)               gestão própria c/ 14 elos) & zero cargo|
+|  * NUNCA dados financeiros * - Rota SEO != Convite (/i/)              |
 |                                                                       |
 |  [Admin] Painel Web Admin Next.js + 2FA — admin.<dominio> (1A)        |
 |  - Gestão Institucional da Igreja (14 elos, vínculos, oração, QR)     |
-|  - Gestão Soberana Gospel X (aal2, verificação, OBS-10, D-03, D-04)   |
+|  - Gestão Soberana Gospel X (EXCLUSIVO web_admin + aal2: D-03, D-04)  |
 +--------------------+----------------------------------+---------------+
                      |                                  |
                      | HTTPS + Token / Projeção Pública | HTTPS + Token + 2FA
@@ -37,7 +37,7 @@ Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A
 |  - Projeção pública estrita de Igrejas (ZERO PII membros / ZERO fin.) |
 |  - Edge Middleware / Edge Functions:                                  |
 |      • Rate Limiting de Borda (Política/Auth E1 · Rotas E2–4 · Carga E5)|
-|      • Validação de Capability/Audience (403 se mobile/web em admin)  |
+|      • Validação de Capability/Audience (403 em rotas soberanas/fin.) |
 |      • Fila idempotente de Notificações Essenciais                    |
 |      • Orquestração Upload/Webhooks Bunny (SOMENTE Etapa 4 pós-D-05)  |
 |  - PostgreSQL + Row Level Security (RLS 14 Elos — Default Deny):      |
@@ -190,8 +190,8 @@ Esta arquitetura consolida os três domínios distintos conforme decisão expres
 ## 7.6 Separação Estrita de Fronteiras Técnicas e Segurança Transversal
 
 1. **Zero confiança no cliente:** toda chamada a Next.js Route Handler / Supabase Edge Function exige token válido + validação server-side + RLS ativa de 14 elos no PostgreSQL; páginas públicas de igreja (`D-01 Rev.1`) usam projeção pública estritamente filtrada, nunca expondo dados privados de membros, dados financeiros, dados administrativos ou contagens públicas (`ADR-004`).
-2. **Defesa por Capability Web Admin vs Mobile/Consumidor (`Governança §8` + `ADR-001 Rev.1`):** tokens emitidos para o cliente mobile Expo ou navegador Web/PWA de usuário final nunca carregam capability `web_admin`; rotas administrativas/soberanas verificam capability + MFA/2FA no Supabase Auth (`403 Forbidden`, nunca baseando defesa em `User-Agent`).
-3. **Separação estrita do QR Code, Convite e Hosts (`D-01 Rev.1` × `D2B-01 Estrutura 1A` × `ADR-002 Rev.1`):** sob a **Estrutura `1A`** aprovada em `D2B-01` (mantendo escolha e registro do domínio em aberto para o fundador), páginas públicas SEO (`/igrejas/<slug>`), PWA e rotas distintas de convite institucional (`/i/...` ou `/convite/...`) operam no domínio raiz canônico, enquanto painéis administrativos/soberanos operam no subdomínio separado `admin.<dominio>`. O QR Code / endereço de convite ativa vínculo **`active` básico** somente após login/cadastro e **confirmação expressa** da pessoa, registrando origem e preservando demais vínculos; é estritamente proibido vínculo silencioso sem confirmação ou concessão de cargos/permissões administrativas via QR Code.
+2. **Defesa por Capability (`mobile` × `web_consumer` × `web_admin`) e Paridade de Permissões (`Governança §8` + `D2B-03` + `D2B-05`):** mantêm-se as três identificações de segurança (`mobile` Expo, `web_consumer` Web/PWA no domínio raiz e `web_admin` em `admin.<dominio>`). A capability **`web_consumer` não retira permissões institucionais legítimas**: o gestor autorizado pode administrar sua própria igreja pela Web/PWA (inclusive no celular) mediante validação server-side de `auth.uid()`, vínculo `active`, cargo, permissões (`authorize_14_links`) e contexto (`p_context_church_id`), não concedendo nenhum privilégio apenas pelo canal PWA *(histórico `[Superado]`: antigo bloqueio total `403` de `web_consumer` sobre gestão da própria igreja)*. Operações da **administração soberana da plataforma** (verificação `verify_church_institution`, `OBS-10`, moderação central `D-03`, contadores soberanos `D-04`, rotas `/soberano/*`) e rotas financeiras/administrativas sem permissão nos 14 elos retornam **`403 Forbidden`** para `web_consumer` e `mobile` (exigem `web_admin` + `aal2`, nunca baseando defesa em `User-Agent`).
+3. **Separação estrita do QR Code, Convite, Verificação e Hosts (`D-01 Rev.1` × `D2B-01/04/07/08/09` × `ADR-002 Rev.1`):** sob a **Estrutura `1A`** aprovada em `D2B-01` (mantendo escolha e registro DNS do domínio em aberto para o fundador), páginas públicas (`/igrejas/<slug>`, seguindo `D2B-02` `2A` sem `Disallow: /igrejas/` no `robots.txt`), PWA e rotas distintas de convite institucional (`/i/<church_uuid>?c=<invite_code>` — identificador imutável `church_uuid` conforme `D2B-04`) operam no domínio raiz canônico, enquanto painéis administrativos/soberanos operam em `admin.<dominio>`. Somente igreja **`verified`** gera/ativa QR Code (`D2B-07`; `pending` não gera/ativa QR e perda de verificação cessa novos convites); o aceite exige as **5 condições cumulativas** e dois níveis de controle (`D2B-09`) + tratamento de reingresso `8A` (`D2B-08`), ativando vínculo **`active` básico** somente após **confirmação expressa** da pessoa, com zero cargos/permissões automáticas.
 4. **Zero IA, Zero Analytics e Zero Contagens Públicas na V1:** nenhuma dependência de SDK de LLM (`@google/genai` removido do runtime), zero endpoint/dashboard de métricas para igreja/artista, zero analytics avançado e zero contagem pública exposta (`ADR-004`).
 5. **Zero VAST/Monetização e Zero `PF-03`:** player HLS/nativo futuro sem SDK de anúncios nem gateway de pagamento; `Observador de Uso e Segurança (PF-03)` fora da V1 (`ADR-003`).
 6. **Estratégia `D-02` consolidada (`ADR-002` — Alternativa A aprovada):** validação do contexto institucional em tempo real no PostgreSQL/RLS por operação protegida, garantindo bloqueio imediato após revogação sem depender da validade de claims antigos de JWT.
