@@ -2,7 +2,7 @@
 
 **Status:** **PENDENTE DE DECISÃO DO FUNDADOR — NÃO INICIAR IMPLEMENTAÇÃO DA ETAPA 2B ANTES DA APROVAÇÃO**  
 **Referência:** [`00-ESPECIFICACAO-ETAPA-2B.md`](./00-ESPECIFICACAO-ETAPA-2B.md) · [`ADR-001 Rev.1`](../adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) · [`ADR-002 Rev.1`](../adrs/ADR-002-REV1-D02-vinculo-automatico-convite-rls.md) · [`08-PLANO-CONSTRUCAO-ETAPAS.md`](../08-PLANO-CONSTRUCAO-ETAPAS.md)  
-**Regra de Governança:** A decisão central de **vínculo automático via QR Code / endereço de convite com confirmação expressa** já está **aprovada** (`ADR-002 Rev.1`). Os pontos operacionais/exceções abaixo (`D2B-01` a `D2B-09`) **não são inventados nem aprovados por omissão**, aguardando deliberação do fundador após auditoria independente.
+**Regra de Governança:** A decisão central de **vínculo automático via QR Code / endereço de convite com confirmação expressa** (`ADR-002 Rev.1`) e a arquitetura de hosts **`Estrutura 1A` (`D2B-01`)** já estão **aprovadas pelo fundador**. Permanecem **estritamente em aberto (não inventadas nem aprovadas por omissão)**: a **escolha e o registro do domínio oficial** (`D2B-01`) e todas as decisões **`D2B-02` a `D2B-09`** abaixo, aguardando deliberação do fundador.
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Código | Tema | Bloqueante para Iniciar Etapa 2B? | Opção Recomendada pela Engenharia | Status |
 |---|---|---|---|---|
-| **`D2B-01`** | Domínio canônico oficial e separação de hosts (`Web Pública/PWA` vs `Admin/Soberano`) | **SIM** *(estrutura de URLs; registro DNS final obrigatório antes de publicação/QR físico)* | **Opção 1A:** Domínio canônico único (`https://<dominio>/igrejas/<slug>` + `/i/<id>` / `/convite/<ref>`) + `admin.<dominio>` | **`[Pendência]`** |
+| **`D2B-01`** | Estrutura de hosts (`1A`) + Escolha e registro do domínio canônico oficial | **SIM** *(registro DNS e nome final do domínio obrigatórios antes de deploy público/QR impresso)* | **Estrutura `1A` APROVADA:** domínio raiz canônico (`https://<dominio>/igrejas/<slug>` + rotas distintas `/i/<id>` / `/convite/<ref>`) + `https://admin.<dominio>` separado | **`[Estrutura 1A Consolidada]`** *(Escolha e registro do domínio **`[Pendência]`**)* |
 | **`D2B-02`** | Política de página pública e indexação SEO para `verification_status = 'pending'` | **SIM** | **Opção 2A:** Página acessível por link/QR com banner *"Cadastro em verificação institucional"* + `noindex, nofollow` + **fora** do `sitemap.xml` | **`[Pendência]`** |
 | **`D2B-03`** | Escopo autenticado do usuário final dentro do Web/PWA vs redirecionamento ao App Expo | **SIM** | **Opção 3A:** Confirmação do convite + Seguir + Solicitação manual sem convite + Troca de Contexto + Oração com vínculo `active` no PWA + CTA para App Expo completo | **`[Pendência]`** |
 | **`D2B-04`** | Identificador da igreja no QR Code & proteção contra mudança de `slug` | **SIM** | **Opção A:** QR codifica rota imutável baseada em `church_uuid` (`/i/<church_uuid>?c=<invite_code>`), preservando QRs impressos mesmo se `slug` mudar | **`[Pendência]`** |
@@ -24,12 +24,13 @@
 
 ## Detalhamento das Pendências Originais (`D2B-01` a `D2B-06`)
 
-### `D2B-01` — Domínio Canônico e Estrutura de Endereços Públicos
-- **Classificação:** **`[Pendência]`**
-- **Alternativas:**
-  - **1A *(Recomendada)*:** Domínio raiz canônico para páginas públicas/PWA e rotas de convite (`/igrejas/<slug>`, `/i/<id>`, `/convite/<ref>`, `/entrar`) e subdomínio separado para administração (`https://admin.<dominio>`).
-  - **1B:** Domínio único compartilhado por path (`/igrejas/<slug>` e `/admin/*`).
-  - **1C:** Subdomínio por superfície (`igrejas.<dominio>`, `pwa.<dominio>`, `admin.<dominio>`).
+### `D2B-01` — Estrutura de Hosts (`Estrutura 1A` Consolidada) & Escolha/Registro do Domínio Canônico
+- **Classificação:** **`[Decisão Consolidada — Estrutura 1A Aprovada]`** *(com **`[Pendência]`** aberta exclusivamente para **escolha do nome oficial e registro DNS do domínio pelo fundador**)*
+- **Estrutura Consolidada (`1A`):**
+  - **Domínio raiz canônico (`https://<dominio>`):** hospeda o portal Web Pública, PWA, páginas públicas individuais das igrejas (`/igrejas/<slug>`), fluxo de auth consumidor (`/entrar`, `/cadastro`) e **endereços distintos de convite/QR institucional** (`/i/<id>` / `/convite/<ref>`).
+  - **Subdomínio administrativo separado (`https://admin.<dominio>`):** hospeda exclusivamente o Painel Administrativo da Igreja e o Painel Soberano Gospel X, mantendo isolamento físico de origem/cookies/Service Worker.
+- **Pendência Remanescente (`D2B-01`):** escolha do nome comercial/institucional do domínio e contratação/configuração DNS pelo fundador antes do deploy público e da impressão permanente de QR Codes.
+- *Alternativas históricas não escolhidas (preservadas como referência superada):* `1B` (domínio único por path `/admin/*`) e `1C` (múltiplos subdomínios `igrejas.` / `pwa.` / `admin.`).
 
 ### `D2B-02` — Política de Exibição e Indexação SEO para Igrejas `pending` vs `verified`
 - **Classificação:** **`[Pendência]`** (Exige alinhamento SQL da Etapa 1 que hoje filtra apenas `deleted_at IS NULL`).

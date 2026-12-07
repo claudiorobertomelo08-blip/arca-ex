@@ -13,17 +13,17 @@ Esta arquitetura atende **exclusivamente aos requisitos aprovados na Categoria A
 |              TRÊS PORTAS DE ENTRADA INTEGRADAS (D-01 Rev.1)           |
 |                                                                       |
 |  [1] App Nativo Expo        [2] Navegador Web / PWA     [3] QR Code   |
-|      (Android/iOS — E3)         (Pós-E2 / Pré-E3)       Exclusivo     |
-|  - Usuário final & visitante - Páginas públicas de     por Igreja     |
-|  - Universal/App Links         igrejas (/igrejas/slug) - Dinâmico     |
-|  - Busca interna, Seguir,    - Identidade visual,      - Baixar e     |
-|    Vínculos manuais, Oração    programação e contatos    compartilhar |
-|  - Meu Espaço Artístico      - SEO, metadata, sitemap  - Atalho de    |
-|  - Vídeos Curtos (E4 pós     - Cadastro/login c/ origem  descoberta   |
-|    D-05 + PF-01)               + redirect p/ igreja      (ZERO auto-  |
-|  * NUNCA dados financeiros * - Instalação PWA            vínculo!)    |
+|      (Android/iOS — E3)         (Etapa 2B — Domínio 1A)    e Convite    |
+|  - Usuário final & visitante - Páginas públicas SEO de  Exclusivos/Igr.|
+|  - Universal/App Links         igrejas (/igrejas/slug) - Dinâmico SVG/|
+|  - Busca interna, Seguir,    - Identidade, programação,  PNG/Compartilh.|
+|    Vínculos manuais/convite    contatos, metadata,sitemap - Vínculo active|
+|  - Meu Espaço Artístico      - Auth c/ origem+convite   básico SÓ c/  |
+|  - Vídeos Curtos (E4 pós       + confirm. expressa/PWA  confirm. expr. |
+|    D-05 + PF-01)             - Rota SEO != Convite (/i/) (ZERO cargos!) |
+|  * NUNCA dados financeiros *                                           |
 |                                                                       |
-|  [Admin] Painel Web Administrativo Next.js + 2FA (Etapa 2 preservada) |
+|  [Admin] Painel Web Admin Next.js + 2FA — admin.<dominio> (1A)        |
 |  - Gestão Institucional da Igreja (14 elos, vínculos, oração, QR)     |
 |  - Gestão Soberana Gospel X (aal2, verificação, OBS-10, D-03, D-04)   |
 +--------------------+----------------------------------+---------------+
@@ -68,7 +68,7 @@ As **24 tabelas** do modelo v1 dividem-se rigorosamente em **20 tabelas estrutur
 | 1 | `accounts` | 1. Identidade | Conta única 1:1 com `auth.users`, `person_ref`, status, provedores e `deleted_at` | Req. 1, 3, 10 (`Cadastro §1–5`, `OBS-24`, `OBS-38`) | **Etapa 1** | `auth.users` (Supabase Auth) | **Liberada pós-Portão 0** |
 | 2 | `public_profiles` | 1. Identidade | Identidade pública opcional separada dos dados privados de `accounts`/`auth.users` | Req. 2 (`Cadastro §6–9`, `OBS-14`) | **Etapa 1** | `accounts` | **Liberada pós-Portão 0** |
 | 3 | `user_blocks` | 1. Identidade | Bloqueio pessoal entre usuários autenticados (independente de denúncia) | Req. 22 (`Governança §11`, `OBS-27`) | **Etapa 1** | `accounts` | **Liberada pós-Portão 0** |
-| 4 | `churches` | 2. Perfis | Perfil Igreja institucional, Bio pública, aceitação manual de vínculo, `plan_tier = 'basico'`, status verificação | Req. 14, 16 (`Perfil Igreja §2–3, §9`, `OBS-11`, `OBS-35`) | **Etapa 1** | `accounts` (responsável fundador) | **Liberada pós-Portão 0** |
+| 4 | `churches` | 2. Perfis | Perfil Igreja institucional, Bio pública, aceitação manual de vínculo sem convite (e suporte a convite QR/link via `ADR-002 Rev.1`), `plan_tier = 'basico'`, status verificação | Req. 14, 16 (`Perfil Igreja §2–3, §9`, `OBS-11`, `OBS-35`) | **Etapa 1** | `accounts` (responsável fundador) | **Liberada pós-Portão 0** |
 | 5 | `artist_profiles` | 2. Perfis | *Meu Espaço Artístico* (núcleo básico), vitrine, qualificação manual e trava `operational_tier` | Req. 15, 16 (`Perfil Artista §0.1–0.11`, `OBS-10`, `OBS-40`) | **Etapa 1** | `accounts` | **Liberada pós-Portão 0** |
 | 6 | `follows` | 3. Governança | Relação Seguir / Deixar de seguir Igreja ou Artista (zero vínculo/autoridade) | Req. 5 (`Hub §14`, `Vínculo §5`, `Cadastro §11`) | **Etapa 1** | `accounts`, `churches`/`artist_profiles` | **Liberada (`ADR-004`: contagens públicas de seguidores ocultas na V1)** |
 | 7 | `church_memberships` | 3. Governança | Vínculo Usuário ↔ Igreja (`pending`, `active`, `rejected`, `ended_by_user`, `removed_by_church`, `blocked`) — zero Perfil Membro | Req. 11, 12 (`Vínculo §1–16`, `OBS-01`, `OBS-02`, `OBS-03`, `OBS-36`) | **Etapa 1** *(extensão de origem/convite prevista na E2B)* | `accounts`, `churches` | **Liberada (`ADR-002 Rev.1`: RLS em tempo real + convite QR c/ confirmação expressa e aprovação manual fora de convite)** |
@@ -191,7 +191,7 @@ Esta arquitetura consolida os três domínios distintos conforme decisão expres
 
 1. **Zero confiança no cliente:** toda chamada a Next.js Route Handler / Supabase Edge Function exige token válido + validação server-side + RLS ativa de 14 elos no PostgreSQL; páginas públicas de igreja (`D-01 Rev.1`) usam projeção pública estritamente filtrada, nunca expondo dados privados de membros, dados financeiros, dados administrativos ou contagens públicas (`ADR-004`).
 2. **Defesa por Capability Web Admin vs Mobile/Consumidor (`Governança §8` + `ADR-001 Rev.1`):** tokens emitidos para o cliente mobile Expo ou navegador Web/PWA de usuário final nunca carregam capability `web_admin`; rotas administrativas/soberanas verificam capability + MFA/2FA no Supabase Auth (`403 Forbidden`, nunca baseando defesa em `User-Agent`).
-3. **Separação estrita do QR Code e Convite (`D-01 Rev.1` × `ADR-002 Rev.1`):** o QR Code / endereço de convite da igreja ativa vínculo **`active` básico** somente após login/cadastro e **confirmação expressa** da pessoa, registrando origem e preservando demais vínculos; é estritamente proibido vínculo silencioso sem confirmação ou concessão de cargos/permissões administrativas via QR Code.
+3. **Separação estrita do QR Code, Convite e Hosts (`D-01 Rev.1` × `D2B-01 Estrutura 1A` × `ADR-002 Rev.1`):** sob a **Estrutura `1A`** aprovada em `D2B-01` (mantendo escolha e registro do domínio em aberto para o fundador), páginas públicas SEO (`/igrejas/<slug>`), PWA e rotas distintas de convite institucional (`/i/...` ou `/convite/...`) operam no domínio raiz canônico, enquanto painéis administrativos/soberanos operam no subdomínio separado `admin.<dominio>`. O QR Code / endereço de convite ativa vínculo **`active` básico** somente após login/cadastro e **confirmação expressa** da pessoa, registrando origem e preservando demais vínculos; é estritamente proibido vínculo silencioso sem confirmação ou concessão de cargos/permissões administrativas via QR Code.
 4. **Zero IA, Zero Analytics e Zero Contagens Públicas na V1:** nenhuma dependência de SDK de LLM (`@google/genai` removido do runtime), zero endpoint/dashboard de métricas para igreja/artista, zero analytics avançado e zero contagem pública exposta (`ADR-004`).
 5. **Zero VAST/Monetização e Zero `PF-03`:** player HLS/nativo futuro sem SDK de anúncios nem gateway de pagamento; `Observador de Uso e Segurança (PF-03)` fora da V1 (`ADR-003`).
 6. **Estratégia `D-02` consolidada (`ADR-002` — Alternativa A aprovada):** validação do contexto institucional em tempo real no PostgreSQL/RLS por operação protegida, garantindo bloqueio imediato após revogação sem depender da validade de claims antigos de JWT.

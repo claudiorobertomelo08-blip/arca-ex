@@ -43,7 +43,7 @@ Para evitar acoplamentos indevidos ou regressões de governança, os cinco conce
    - Porta de acesso web instalável e indexável para descoberta, entrada e continuidade no navegador.
    - **Não substitui** o App Expo nativo nem expõe rotas administrativas ou financeiras ao público.
 3. **Autenticação e Preservação de Origem:**
-   - Ao iniciar cadastro ou login a partir da página de uma igreja (ou via QR Code), a origem (`slug`/`church_id`) é preservada apenas como destino de redirecionamento pós-autenticação.
+   - Ao iniciar cadastro ou login a partir da página ou convite de uma igreja (ou via QR Code), a origem (`slug`/`church_id`) e a eventual referência de convite (`invite_ref`) são preservadas exclusivamente para retorno à igreja/tela de confirmação expressa pós-autenticação (jamais criando vínculo automático silencioso durante o login).
    - Tokens/capabilities de usuário final (seja via Expo ou Web/PWA) continuam estritamente impedidos de acessar rotas `web_admin` / soberanas (`403 Forbidden`).
 4. **QR Code e Endereço de Convite da Igreja (Confirmação Expressa ≠ Cargo Automático):**
    - O QR Code e o endereço de convite identificam a igreja e o convite institucional correspondente (`ADR-002 Rev.1`).
@@ -64,8 +64,8 @@ Para evitar acoplamentos indevidos ou regressões de governança, os cinco conce
   - **Etapa 3 (App Expo Android/iOS):** integração com Universal Links / App Links apontando para as mesmas URLs canônicas de igreja/QR Code.
   - **Etapa 4 (Mídia / Vídeos — Portão Pré-Mídia `D-05` + `PF-01`):** passa a exigir definição explícita em `D-05 (PD-03)` se vídeos futuros serão exibidos apenas no App Expo ou também nas páginas públicas Web/PWA das igrejas.
   - **Etapa 5 (Endurecimento e Aceite):** auditoria de privacidade/LGPD das páginas SSR, regras de cache PWA e rate limiting em rotas públicas/QR.
-- **Dependências em Aberto (Não Inventadas — Aguardam Definição antes de Codificar `D-01 Rev.1`):**
-  1. Domínio canônico público e estratégia de Universal Links / App Links (`Expo ↔ Web`).
-  2. Comportamento de indexação/exibição pública quando a igreja estiver com `verification_status = 'pending'` vs `'verified'`.
-  3. Escopo exato de ações autenticadas disponíveis dentro do navegador/PWA após redirecionamento vs encaminhamento ao App Expo.
-  4. Política específica de `D-05 (PD-03)` quando a Etapa 4 for avaliada (player apenas no Expo ou também Web/PWA público).
+- **Decisão Complementar Consolidada (`D2B-01` — Estrutura `1A` Aprovada) e Dependências em Aberto (Não Inventadas — Aguardam Definição antes de Codificar `Etapa 2B`):**
+  1. **Estrutura de hosts `1A` consolidada em `D2B-01`:** domínio raiz público para Web/PWA, páginas públicas de igrejas (`/igrejas/<slug>`) e rotas distintas de convite institucional (`/i/...` ou `/convite/...`), com subdomínio separado (`https://admin.<dominio>`) para Painéis Admin/Soberano; **permanecem em aberto para decisão do fundador:** escolha do nome oficial e registro DNS do domínio + estratégia de Universal Links / App Links (`Expo ↔ Web`).
+  2. **`D2B-02` e `D2B-07`:** comportamento de indexação/exibição pública (`D2B-02`) e elegibilidade de vínculo automático via convite/QR (`D2B-07`) quando a igreja ainda estiver com `verification_status = 'pending'` vs `'verified'`.
+  3. **`D2B-03`, `D2B-04`, `D2B-05`, `D2B-08` e `D2B-09`:** escopo exato de ações autenticadas no navegador/PWA (`D2B-03`), identificador imutável do QR e mutabilidade de `slug` (`D2B-04`), capability dedicada `web_consumer` (`D2B-05`), exceções de reingresso por estado prévio (`D2B-08`) e rotação/revogação de convite + relação com `accepting_memberships` (`D2B-09`).
+  4. **`D2B-06` (`D-05 PD-03` — futuro Pré-Mídia Etapa 4):** definição na Etapa 4 sobre exibição de vídeos apenas no App Expo ou também na página pública Web/PWA.

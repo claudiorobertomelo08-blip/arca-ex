@@ -27,18 +27,22 @@
 
 ---
 
-## 1. Domínio Canônico e Endereços Públicos
+## 1. Domínio Canônico e Endereços Públicos (`D2B-01` — Estrutura `1A` Aprovada)
 
-- **`[Decisão Consolidada]`** O ARKA EX operará com três portas integradas (`App Expo`, `Navegador Web/PWA` com páginas públicas indexáveis de igrejas e `QR Code` exclusivo por igreja), sem registrar ou escolher unilateralmente um domínio nesta especificação.
-- **`[Pendência · D2B-01]`** A escolha e o registro do domínio canônico oficial pertencem exclusivamente ao fundador antes do deploy público e da emissão de QR Codes impressos permanentes.
+- **`[Decisão Consolidada · ADR-001 Rev.1]`** O ARKA EX operará com três portas integradas (`App Expo`, `Navegador Web/PWA` com páginas públicas indexáveis de igrejas e `QR Code` exclusivo por igreja).
+- **`[Decisão Consolidada · D2B-01 Estrutura 1A]`** Fica formalmente aprovada a **Estrutura `1A`** de hosts e endereços:
+  1. **Domínio raiz canônico (`https://<dominio>`):** concentra o portal Web Pública, PWA instalável, páginas públicas individuais de descoberta SEO das igrejas (`/igrejas/<slug>`), autenticação do consumidor (`/entrar`, `/cadastro`) e endereços institucionais de convite/QR (`/i/<church_uuid>` / `/convite/<ref>`);
+  2. **Subdomínio administrativo separado (`https://admin.<dominio>`):** concentra o Painel Administrativo da Igreja e o Painel Soberano Gospel X em origem física isolada de cookies e Service Worker;
+  3. **Separação estrita entre página pública SEO e endereço de convite institucional:** `/igrejas/<slug>` (descoberta orgânica/Google) é endereço distinto das rotas oficiais de convite/QR (`/i/...` ou `/convite/...`), permitindo distinguir no servidor descoberta pública sem convite (`pending` manual) vs ingresso autorizado por convite (`ADR-002 Rev.1`).
+- **`[Pendência · D2B-01]`** Permanecem **expressamente em aberto** para decisão e ação exclusiva do fundador antes do deploy público e emissão de QRs impressos definitivos: **(a)** a escolha do **nome do domínio canônico oficial** e **(b)** o **registro e configuração DNS** do domínio (`<dominio>` e `admin.<dominio>`).
 
-### 1.1 Alternativas de Estrutura de Domínio e URLs
+### 1.1 Estrutura Aprovada (`1A`) e Alternativas Históricas Avaliadas
 
 | Opção | Estrutura de Endereços | Impacto SEO, Segurança, Cookies e Universal/App Links | Classificação |
 |---|---|---|---|
-| **Alternativa 1A (Recomendada pela Engenharia)** | **Domínio único canônico + subdomínio administrativo opcional:**<br>• Páginas públicas/PWA (descoberta SEO): `https://<dominio>/igrejas/<slug>`<br>• Rota de convite/QR Code institucional: `https://<dominio>/convite/<invite_ref>` ou `https://<dominio>/i/<church_id>?invite=<ref>`<br>• Auth consumidor: `https://<dominio>/entrar?origin=<slug>&invite=<ref>`<br>• Painel Admin/Soberano: `https://admin.<dominio>/...` (ou rota `/admin/*` isolada em origem separada) | **Prós:** Autoridade SEO concentrada no domínio raiz; separa claramente descoberta orgânica (`/igrejas/<slug>`, sem convite) de entrada por convite institucional (`/convite/...` ou `/i/...`); único arquivo `/.well-known/apple-app-site-association` (iOS) e `/.well-known/assetlinks.json` (Android) para Universal/App Links do App Expo; separação física de cookies/origem quando o Admin fica em `admin.<dominio>`.<br>**Contras:** Exige configuração de DNS para dois hosts se `admin.` for separado. | **`[Alternativa]` / `[Proposta Recomendada]`** |
-| **Alternativa 1B** | **Domínio único compartilhado por path (`/igrejas/<slug>`, `/convite/<ref>` + `/admin/*` no mesmo host):**<br>• Tudo no mesmo domínio raiz | **Prós:** Apenas 1 certificado e 1 domínio DNS.<br>**Contras:** Compartilha a mesma origem (`Origin`) entre páginas públicas SEO/PWA de usuário final e painel administrativo/soberano, aumentando superfície de exposição em caso de falha de cache Service Worker ou XSS. | **`[Alternativa]`** |
-| **Alternativa 1C** | **Subdomínio por superfície (`igrejas.<dominio>/<slug>`, `pwa.<dominio>`, `admin.<dominio>`)** | **Prós:** Isolamento forte de origem.<br>**Contras:** Dilui sinais SEO fora do domínio raiz e exige múltiplas entradas em Universal Links / App Links (`Expo`) + tratamento de redirecionamento cross-subdomain pós-auth. | **`[Alternativa]`** |
+| **Estrutura `1A` (Aprovada em `D2B-01`)** | **Domínio raiz canônico + subdomínio administrativo separado:**<br>• Páginas públicas/PWA (descoberta SEO): `https://<dominio>/igrejas/<slug>`<br>• Rota distinta de convite/QR Code institucional: `https://<dominio>/i/<church_id>` / `https://<dominio>/convite/<invite_ref>`<br>• Auth consumidor: `https://<dominio>/entrar?origin=<slug>&invite=<ref>`<br>• Painel Admin/Soberano: `https://admin.<dominio>/...` | Concentra autoridade SEO no domínio raiz; separa fisicamente origem/cookies/PWA do painel administrativo (`admin.<dominio>`); distingue claramente rota SEO pública (aprovação manual sem convite) da rota de convite institucional; simplifica Universal/App Links (`/.well-known/*`). | **`[Decisão Consolidada · D2B-01]`** *(nome e registro DNS do domínio pendentes para o fundador)* |
+| *Alternativa 1B (Histórica — Não escolhida)* | Domínio único compartilhado por path (`/igrejas/<slug>` + `/admin/*` no mesmo host) | Menor número de hosts DNS, porém mistura origem (`Origin`) entre superfície pública PWA e painel admin/soberano. | **`[Histórico — Superada pela Estrutura 1A]`** |
+| *Alternativa 1C (Histórica — Não escolhida)* | Subdomínios por superfície (`igrejas.<dominio>`, `pwa.<dominio>`, `admin.<dominio>`) | Dilui autoridade SEO fora do domínio raiz e complica redirects/Universal Links cross-subdomain. | **`[Histórico — Superada pela Estrutura 1A]`** |
 
 ### 1.2 Política de Slugs, Identificadores de Convite e Integração Futura com Expo (Etapa 3)
 
@@ -227,7 +231,7 @@ Todas as regras e casos de borda estão detalhados em [`04-MATRIZ-COMPORTAMENTO-
    - **Zero vazamento e zero contagens (`ADR-004`):** inspeção HTTP e Service Worker comprovando ausência de PII de membros, orações, dados financeiros/admin, cache de rotas autenticadas e contagens públicas, além de `403` para `web_consumer` em rotas `web_admin`/`sovereign` e bloqueio de *Open Redirect*.
 
 ### 7.6 Critérios Objetivos de Conclusão da Futura Etapa 2B
-1. 100% das decisões `D2B-01` a `D2B-05` e `D2B-07` a `D2B-09` aprovadas previamente pelo fundador e documentadas antes do código.
+1. Escolha e registro do nome de domínio oficial sob a **Estrutura `1A`** (`D2B-01`) **e** 100% das decisões pendentes `D2B-02` a `D2B-05` e `D2B-07` a `D2B-09` aprovadas previamente pelo fundador e documentadas antes do código.
 2. Páginas públicas `/igrejas/[slug]`, metadados SEO, `sitemap.xml`, manifest PWA e QR Code/endereço de convite (PNG/SVG + compartilhamento) funcionando com zero exposição de dados privados, financeiros, administrativos ou contagens públicas.
 3. Fluxo de convite automático por QR/endereço operando ponta a ponta apenas com confirmação expressa, permissões básicas, registro de origem, preservação de vínculos existentes, independência da verificação institucional e manutenção da aprovação manual para meios sem convite.
 4. Suíte automatizada da Etapa 2B + regressão integral das Etapas 1 e 2 100% aprovadas, sem antecipação da Etapa 3 (Expo) ou Etapa 4 (vídeos).

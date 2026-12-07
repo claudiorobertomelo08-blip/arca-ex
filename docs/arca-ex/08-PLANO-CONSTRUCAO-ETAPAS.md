@@ -61,7 +61,7 @@ As decisões obrigatórias do **Portão 0 (`D-01` a `D-04`)** foram aprovadas pe
   4. *Trava de autopromoção e integridade de moderação (`OBS-10`, `ADR-003`):* chamada direta REST/RPC autenticada como artista tentando alterar `operational_tier` ou `verification_status` é bloqueada pelo RLS; autor denunciado não consegue decidir, apagar nem encerrar denúncia nem ler identidade do denunciante; denúncia isolada não dispara remoção automática.
   5. *Segregação Web vs Mobile (`Governança §8`, `ADR-001`):* token com capability `mobile` recebe `403 Forbidden` em rotas administrativas/soberanas/financeiras; recuperação de conta Google não cria credencial de senha local nem transfere cargo.
   6. *Proteção de dados privados, auditoria limpa e zero contagens públicas (`ADR-004`):* privilégios de coluna/`views`/projeções + RLS garantem que consultas públicas ou por vínculo nunca retornam e-mail/telefone privados de `accounts`/`auth.users` nem totais agregados públicos de seguidores; registros em `security_audit_logs` nunca gravam senhas, tokens, hashes secretos ou PII desnecessário.
-  7. *Verificação negativa de ausência:* conferência do schema confirma zero tabelas/rotas de Cat. B, C ou E, zero `@google/genai`/IA, zero `GX Analytics`/métricas de perfil, zero `Observador PF-03`, zero `videos`/Bunny Stream ativados e zero fluxo de vínculo por QR Code.
+  7. *Verificação negativa de ausência (referente ao escopo histórico da Etapa 1 em `06/12/2026`):* conferência do schema confirma zero tabelas/rotas de Cat. B, C ou E, zero `@google/genai`/IA, zero `GX Analytics`/métricas de perfil, zero `Observador PF-03`, zero `videos`/Bunny Stream ativados e zero fluxo de vínculo por QR Code antecipado nesta fundação *(o fluxo de convite QR/link da `ADR-002 Rev.1` pertence à migração aditiva futura da `Etapa 2B`)*.
 
 ---
 
@@ -82,11 +82,11 @@ As decisões obrigatórias do **Portão 0 (`D-01` a `D-04`)** foram aprovadas pe
 Em respeito à regra de não alterar retroativamente as Etapas 1 e 2 e não iniciar código antes da resolução das dependências, consolida-se abaixo o impacto da **`D-01 Rev.1`** no sequenciamento futuro para aprovação do fundador:
 
 ### Dependências a Resolver Antes de Codificar a Nova `D-01`
-1. **Domínio público canônico e associação nativa (`Expo ↔ Web`):** URL base pública das igrejas e configuração futura de Universal Links (iOS) / App Links (Android).
-2. **Fluxo de entrada ao abrir URL/QR no navegador mobile:** exibição da página pública da igreja com oferta explícita *"Instalar PWA"* e/ou *"Abrir no App Expo"* após sua entrega.
-3. **Regra de exibição e indexação SEO para `verification_status`:** definir se igrejas com status `pending` já geram página pública indexável no `sitemap` ou somente igrejas `verified`.
-4. **Escopo de ações autenticadas no Web/PWA vs Expo:** confirmar quais ações pós-login/redirecionamento (ex.: seguir igreja, solicitar vínculo manual, pedido de oração com vínculo ativo) operam no próprio PWA além do redirecionamento de origem, preservando `403` absoluto em rotas `web_admin`.
-5. **Impacto na Etapa 4 (`D-01 Rev.1 × D-05 PD-03`):** definir no Portão Pré-Mídia se vídeos futuros também serão reproduzidos na página pública Web/PWA da igreja ou apenas no App Expo.
+1. **Domínio público e associação nativa (`D2B-01 Estrutura 1A aprovada` · escolha/registro do domínio pendentes):** estrutura de hosts consolidada na **Estrutura `1A`** (domínio raiz canônico para páginas públicas `/igrejas/<slug>`, PWA e endereços distintos de convite institucional `/i/...` ou `/convite/...` + subdomínio `admin.<dominio>` separado para Painel Admin/Soberano); restam pendentes a **escolha do nome e registro DNS do domínio pelo fundador** e a configuração futura de Universal Links (iOS) / App Links (Android).
+2. **Fluxo de entrada ao abrir URL/QR no navegador mobile:** exibição da página pública ou tela de convite da igreja com oferta explícita *"Instalar PWA"* e/ou *"Abrir no App Expo"* após sua entrega.
+3. **Regra de exibição e indexação SEO para `verification_status` (`D2B-02` e `D2B-07` — pendentes):** definir se igrejas com status `pending` já geram página pública acessível (com `noindex`) e/ou aceitam convite automático via QR, ou se somente igrejas `verified` liberam esses fluxos.
+4. **Escopo no Web/PWA, identificador de QR/rotação e capability (`D2B-03`, `D2B-04`, `D2B-05`, `D2B-08`, `D2B-09` — pendentes):** confirmar ações autenticadas no próprio PWA (`D2B-03`), identificador imutável do QR (`D2B-04`), capability `web_consumer` (`D2B-05`), regras de reingresso para estados prévios (`D2B-08`) e rotação/revogação de convites (`D2B-09`), mantendo `403` absoluto em rotas `web_admin`.
+5. **Impacto na Etapa 4 (`D2B-06` · `D-01 Rev.1 × D-05 PD-03` — pendente para E4):** definir no Portão Pré-Mídia se vídeos futuros também serão reproduzidos na página pública Web/PWA da igreja ou apenas no App Expo.
 
 ### Frente Adicional Proposta — Etapa 2B: Páginas Públicas de Igrejas, Web/PWA, SEO e QR Code no Painel (**NÃO INICIADA**)
 - **Escopo estritamente isolado (100% sem vídeo, sem Bunny Stream, sem cargos automáticos via QR):**
@@ -112,8 +112,8 @@ Em respeito à regra de não alterar retroativamente as Etapas 1 e 2 e não inic
   2. Tentativa de pedir oração sem vínculo ativo é bloqueada na UI e rejeitada no backend/RLS sem criar vínculo nem pedido.
   3. Artista no *Meu Espaço Artístico* não possui caminho de UI nem API para autopromoção de `operational_tier`.
   4. Nenhum payload, tela ou cache offline armazena dados financeiros, PII privado de terceiros, **métricas de igreja/artista** ou **contagens públicas** (`ADR-004`: curtidas, visualizações, seguidores e engajamentos ocultos), e o cache local é limpo integralmente no logout (`Governança §8`).
-  5. Visitante não executa mutações autenticadas; nenhuma interface Web pública de usuário final existe na V1 (`ADR-001`).
-  6. Ausência verificada de: upload/player Bunny Stream (antes da Etapa 4), GX Orbital em produção, GX IA EX, `Observador PF-03`, QR de vínculo e Booster.
+  5. Visitante não executa mutações autenticadas nem cria vínculo apenas ao ler QR Code sem confirmação expressa; a superfície Web Pública/PWA (`ADR-001 Rev.1`) permanece estritamente separada do Painel Admin/Soberano (`403` para tokens `mobile` e `web_consumer`), sem substituir o App Expo nativo por WebView.
+  6. Ausência verificada de: upload/player Bunny Stream (antes da Etapa 4), GX Orbital em produção, GX IA EX, `Observador PF-03`, vínculo silencioso sem confirmação expressa via QR, concessão de cargos/permissões via QR Code e Booster.
 
 ---
 

@@ -6,7 +6,7 @@ As funcionalidades abaixo **não foram descartadas**, mas foram retiradas/adiada
 
 ## 4.1 Igreja, Vínculos e Estruturas Multisede
 
-1. **Aprovação Automática de Vínculo no Plano Premium:** habilitação facultativa pela igreja para aprovar automaticamente solicitações originadas pela busca (`Vínculo §12`, `OBS-02`, `OBS-26`).
+1. **Aprovação Automática de Vínculo no Plano Premium (solicitações originadas pela busca):** habilitação facultativa pela igreja para aprovar automaticamente solicitações originadas pela busca interna (`Vínculo §12`; histórico `OBS-02`, `OBS-26`). *(Distinto do **convite institucional via QR Code / endereço de convite** aprovado na V1 pela `ADR-002 Rev.1`, que cria vínculo `active` básico mediante confirmação expressa da pessoa; solicitações pela busca sem convite continuam manuais no Plano Básico).*
 2. **Organização Multisede Complexa e Delegação Granular (`Perfil Igreja §12`):**
    - Gestão simultânea de sede, congregações, filiais, campus e regiões com delegação em níveis e aprovação multi-estágio.
    - Módulos operacionais avançados: escalas completas de voluntários, gestão de documentos, reserva de espaços/equipamentos, comunicação segmentada e acesso temporário/limitado para parceiros externos (contador, advogado, fornecedor).
