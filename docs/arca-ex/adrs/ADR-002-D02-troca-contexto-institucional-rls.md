@@ -1,9 +1,11 @@
-# ADR-002 — Troca e Validação de Contexto Institucional entre Igrejas (`D-02`)
+# ADR-002 — Troca e Validação de Contexto Institucional entre Igrejas (`D-02` — Histórico Base)
+
+> **ATUALIZAÇÃO DE GOVERNANÇA (07/12/2026):** Os princípios originais de `06/12/2026` (validação de contexto em tempo real no PostgreSQL/RLS, revogação imediata independente de JWT e múltiplos vínculos isolados) permanecem **integralmente preservados** e foram **complementados pela decisão do fundador em 07/12/2026** registrada na **[`ADR-002 (Revisão 1)`](./ADR-002-REV1-D02-vinculo-automatico-convite-rls.md)**, que institui o fluxo de **vínculo institucional automático via QR Code e endereço de convite** (mediante confirmação expressa do usuário, sem aprovação manual nesse canal e mantendo aprovação manual para solicitações sem convite autorizado). O texto original abaixo permanece preservado para rastreabilidade das Etapas 1 e 2.
 
 - **ID da Decisão:** `D-02` *(derivada de `Governança §3.1, §9.1` e `OBS-23`)*
-- **Status:** **Aprovada pelo Fundador** *(06/12/2026 — Portão 0)*
-- **Alternativa Selecionada:** **Alternativa A**
-- **Escopo de Aplicação:** Fundação PostgreSQL/RLS (`Etapa 1`), Painel Web (`Etapa 2`), App Expo (`Etapa 3`) e Auditoria (`Etapa 5`)
+- **Status:** **Base Consolidada em 06/12/2026 e Complementada pela [`ADR-002-REV1`](./ADR-002-REV1-D02-vinculo-automatico-convite-rls.md) em 07/12/2026** *(fundamentou integralmente o escopo executado nas Etapas 1 e 2)*
+- **Alternativa Selecionada:** **Alternativa A** *(mantida integralmente na `Rev.1`)*
+- **Escopo de Aplicação:** Fundação PostgreSQL/RLS (`Etapa 1`), Painel Web (`Etapa 2`), Frente Web/PWA/QR (`Etapa 2B`), App Expo (`Etapa 3`) e Auditoria (`Etapa 5`)
 
 ---
 

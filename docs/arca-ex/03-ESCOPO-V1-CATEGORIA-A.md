@@ -35,8 +35,9 @@ Este documento lista **exclusivamente** o que possui aprovação expressa no Not
 
 5. **Relação Seguir vs Vínculo (`Cadastro`, `Vínculo`, `Hub §14` — `Etapa 1`, `Etapa 2`, `Etapa 3`):**
    - Botão **Seguir / Deixar de seguir** para Igrejas e Artistas (assinatura de conteúdo público, nunca cria vínculo nem autoridade; **contagem pública de seguidores oculta na V1 conforme `D-04` aprovada — `ADR-004`**).
-   - **Vínculo Usuário ↔ Igreja** iniciado por solicitação explícita na busca interna ou após entrada pela página pública/QR Code da igreja; **ler o QR Code ou entrar pelo link nunca gera vínculo ou aprovação automática (`OBS-02`, `OBS-26`)**.
-   - **Plano Básico no lançamento para todos:** aprovação e recusa estritamente **manuais** pela igreja (`OBS-02`, `OBS-26`).
+   - **Vínculo Usuário ↔ Igreja (`ADR-002 Rev.1`):**
+     - **Por QR Code ou endereço de convite institucional:** após login/cadastro e **confirmação expressa da pessoa**, o sistema cria vínculo **`active` básico** automaticamente (sem fila manual), registrando origem, impedindo duplicidades, preservando múltiplos vínculos em outras igrejas e mantendo zero cargos/permissões administrativas (`verification_status` independente);
+     - **Por outros meios sem convite autorizado** (busca interna ou entrada orgânica sem convite): permanece a solicitação explícita com aprovação e recusa estritamente **manuais** pela igreja (`OBS-02`, `OBS-26`).
    - Controle de estados (`pendente`, `ativo`, `recusado`, `encerrado pelo usuário`, `removido pela igreja`, `bloqueado`) + opção da igreja ligar/desligar recebimento de novas solicitações.
    - **Múltiplos vínculos ativos isolados (`D-02` Alternativa A aprovada — `ADR-002`):** um usuário pode manter vínculo com várias igrejas simultaneamente, operando um contexto de igreja por vez (`OBS-23`) validado **em tempo real no PostgreSQL/RLS** a cada operação protegida; revogações bloqueiam novas operações imediatamente sem depender da validade de claims antigos de JWT.
    - Bloqueio estrito antes do envio para qualquer interação institucional sem vínculo ativo (`OBS-03`, `OBS-36`).

@@ -28,7 +28,7 @@ O ARKA EX deverá oferecer **três portas de entrada integradas**:
    - Possibilidade de instalação do PWA pelo navegador.
 3. **QR Code exclusivo por igreja:**
    - Gerado dinamicamente por igreja, com opção de baixar e compartilhar (disponibilizada no painel da igreja);
-   - Direciona usuários existentes ou novos à página/contexto da igreja correspondente, respeitando autenticação, vínculo institucional e regras manuais de aprovação vigentes.
+   - Direciona usuários existentes ou novos à página/contexto da igreja correspondente; conforme **`ADR-002 Rev.1`** (07/12/2026), permite criação automática de vínculo institucional **`active` básico** mediante **confirmação expressa do usuário** e validação do convite no servidor, mantendo zero concessão automática de cargos ou permissões administrativas.
 
 ---
 
@@ -45,11 +45,13 @@ Para evitar acoplamentos indevidos ou regressões de governança, os cinco conce
 3. **Autenticação e Preservação de Origem:**
    - Ao iniciar cadastro ou login a partir da página de uma igreja (ou via QR Code), a origem (`slug`/`church_id`) é preservada apenas como destino de redirecionamento pós-autenticação.
    - Tokens/capabilities de usuário final (seja via Expo ou Web/PWA) continuam estritamente impedidos de acessar rotas `web_admin` / soberanas (`403 Forbidden`).
-4. **QR Code Exclusivo da Igreja (Atalho de Descoberta ≠ Vínculo):**
-   - O QR Code codifica exclusivamente a URL pública canônica da igreja como atalho de acesso/descoberta.
-   - **Regra absoluta:** ler o QR Code **NUNCA** cria vínculo institucional automático, **NUNCA** aprova vínculo automaticamente e **NUNCA** concede cargo ou permissão (`OBS-02` e `OBS-26` continuam proibidos na Categoria E).
-5. **Vínculo Institucional (`church_memberships`):**
-   - Continua sujeito a solicitação explícita do usuário autenticado, aprovação/recusa **manual** pela igreja (Plano Básico), validação em tempo real no PostgreSQL/RLS (`ADR-002`) e bloqueio imediato pós-revogação.
+4. **QR Code e Endereço de Convite da Igreja (Confirmação Expressa ≠ Cargo Automático):**
+   - O QR Code e o endereço de convite identificam a igreja e o convite institucional correspondente (`ADR-002 Rev.1`).
+   - **Regras absolutas:** ler o QR Code **NUNCA** cria vínculo silenciosamente sem **confirmação expressa** da pessoa e **NUNCA** concede cargos, funções, ministérios ou permissões administrativas (`OBS-02` e `OBS-26` permanecem bloqueados para vínculo silencioso, concessão de cargos via QR e solicitações sem convite).
+5. **Vínculo Institucional (`church_memberships` — `ADR-002 Rev.1`):**
+   - **Por QR Code ou endereço de convite institucional:** após login/cadastro e confirmação expressa, cria vínculo **`active` básico** automaticamente (sem fila manual), registra origem (igreja + convite/QR), mantém `verification_status` da igreja independente e preserva integralmente vínculos já existentes em outras igrejas;
+   - **Por outros meios sem convite autorizado** (busca interna, página orgânica via Google sem convite): continua sujeito a solicitação explícita e aprovação/recusa **manual** pela igreja (`pending` → `decide_church_membership`).
+   - Todas as operações continuam sujeitas à validação em tempo real no PostgreSQL/RLS (`ADR-002`) e bloqueio imediato pós-revogação.
 
 ---
 

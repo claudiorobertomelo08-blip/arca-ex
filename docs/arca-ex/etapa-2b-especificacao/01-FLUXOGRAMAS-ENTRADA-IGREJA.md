@@ -1,11 +1,14 @@
 # Fluxogramas dos Caminhos de Entrada por Igreja — Etapa 2B
 
-**Referência:** [`00-ESPECIFICACAO-ETAPA-2B.md`](./00-ESPECIFICACAO-ETAPA-2B.md) · `ADR-001 Rev.1` · `ADR-002` · `OBS-02` · `OBS-26` · `OBS-38`  
-**Regra Inviolável (`[Decisão Consolidada]`):** O QR Code e o redirecionamento pós-autenticação **exclusivamente identificam e levam à igreja correspondente**; **NUNCA** criam vínculo automático, **NUNCA** aprovam vínculo automaticamente e **NUNCA** concedem cargo ou permissão.
+**Referência:** [`00-ESPECIFICACAO-ETAPA-2B.md`](./00-ESPECIFICACAO-ETAPA-2B.md) · [`ADR-001 Rev.1`](../adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) · [`ADR-002 Rev.1`](../adrs/ADR-002-REV1-D02-vinculo-automatico-convite-rls.md) · `OBS-38`  
+**Regras Invioláveis (`[Decisão Consolidada]`):**
+1. **Fluxo de Convite Institucional (QR Code ou Endereço de Convite):** gera vínculo institucional **`active` básico** automaticamente **somente após** autenticação, **confirmação expressa da pessoa** e validação no servidor — **sem fila de aprovação manual** e com **ZERO cargos, funções, ministérios ou permissões administrativas**.
+2. **Demais Meios Sem Convite Autorizado (Google orgânico, busca interna, botão direto sem convite):** permanecem sob **aprovação manual** (`status = 'pending'` → `decide_church_membership` no Painel da Igreja).
+3. **Preservação Multi-Igreja (`ADR-002`):** entrar em uma igreja via convite/QR **nunca** remove nem substitui vínculos já existentes em outras igrejas.
 
 ---
 
-## Fluxo 1 — Pessoa Chega pelo Google (Descoberta Orgânica)
+## Fluxo 1 — Pessoa Chega pelo Google (Descoberta Orgânica — Sem Convite)
 
 ```
 [Busca Google: "Igreja Esperança Cidade"]
@@ -24,48 +27,47 @@
                 |
                 +--> Visitante quer apenas consultar informações -> Fim (zero registro no banco)
                 +--> Visitante instala PWA (se suportado pelo navegador)
-                +--> Visitante clica em "Seguir", "Solicitar Vínculo" ou "Entrar"
+                +--> Visitante clica em "Seguir" ou "Solicitar Participação" (SEM convite/QR autorizado)
                         --> Redireciona para /entrar?origin=<slug> (Fluxos 3, 4 e 5)
+                        --> Pós-auth: segue Fluxo 6B (Aprovação Manual -> status = 'pending')
 ```
 
 ---
 
-## Fluxo 2 — Pessoa Chega pelo QR Code da Igreja
+## Fluxo 2 — Pessoa Chega pelo QR Code ou Endereço de Convite da Igreja
 
 ```
-[Pessoa escaneia QR Code oficial da Igreja (banner, telão, folder ou compartilhamento)]
+[1. Igreja cadastrada disponibiliza QR Code individual / endereço de convite oficial]
         |
         v
-[URL codificada no QR: https://<dominio>/i/<church_uuid> (proposta anti-quebra D2B-04)]
+[2. Pessoa escaneia QR Code ou acessa endereço de convite: /i/<church_uuid>?c=<invite_ref> (ou /convite/<invite_ref>)]
         |
         +--> Se App Expo (Etapa 3) estiver instalado e Universal/App Link associado:
-        |       --> Abre App Expo nativo direto na vitrine da igreja (<church_uuid>)
-        |       --> Respeita autenticação / vínculo / aprovação manual no App
+        |       --> Abre App Expo nativo no contexto do convite daquela igreja
+        |       --> Exige login/cadastro (se deslogada) + Confirmação Expressa -> ativa vínculo básico -> experiência da igreja
         |
-        +--> Se App Expo NÃO estiver instalado (ou no navegador):
-                --> Servidor valida <church_uuid>:
-                      - Inexistente / deleted_at IS NOT NULL / rejeitada -> Tela neutra indisponível (404)
-                      - Válida -> Redirect 302 para /igrejas/<slug-atual>?src=qr
-                                       |
-                                       v
-                         [Página Pública Web/PWA da Igreja]
-                         - Banner discreto: "Você acessou esta igreja por QR Code"
-                         - Botões: "Entrar / Criar conta" | "Instalar PWA" | "Abrir no App" (Etapa 3)
-                         - ZERO vínculo automático criado!
+        +--> No Navegador Web / PWA:
+                --> Servidor valida <church_uuid> + <invite_ref>:
+                      - Igreja inexistente / deleted_at IS NOT NULL / rejected -> Tela neutra indisponível (404)
+                      - Convite desativado/revogado (D2B-09) ou pendente bloqueado (D2B-07) -> Exibe página pública sem auto-aceite (ou aviso neutro)
+                      - Convite válido -> Exibe convite da Igreja (sem criar NENHUM vínculo ainda!)
+                                           |
+                                           +--> Pessoa NÃO autenticada -> vai para Fluxos 3 ou 4 preservando origin + invite_ref
+                                           +--> Pessoa JÁ autenticada -> vai direto para Confirmação Expressa (Fluxo 6A)
 ```
 
 ---
 
-## Fluxo 3 — Pessoa Já Possui Conta (Login Preservando Origem)
+## Fluxo 3 — Pessoa Já Possui Conta (Login Preservando Igreja e Convite)
 
 ```
-[Página da Igreja (/igrejas/<slug>) -> clica "Entrar"]
+[Página Pública ou Tela de Convite da Igreja -> clica "Entrar"]
         |
         v
-[GET /entrar?origin=<slug>&nextAction=<seguir|vincular>]
+[GET /entrar?origin=<slug>&invite=<invite_ref_opcional>]
         |
         v
-[Servidor valida se `origin` corresponde a igreja válida (anti-Open-Redirect)]
+[Servidor valida se `origin` corresponde a igreja válida (anti-Open-Redirect) e sanitiza `invite_ref`]
         |
         v
 [Pessoa autentica via E-mail+Senha ou Google OAuth (Supabase Auth — 1:1 accounts.person_ref)]
@@ -74,31 +76,32 @@
         |       --> Rate Limit (429 se abuso) / mensagem segura sem enumeração
         |
         +--> Autenticação bem-sucedida (sessão web_consumer emitida)
-                --> Segue para o Fluxo 5 (Retorno à Igreja de Origem)
+                --> NÃO cria vínculo silenciosamente no callback!
+                --> Segue para o Fluxo 5 (Retorno com preservação de convite/origem)
 ```
 
 ---
 
-## Fluxo 4 — Pessoa Ainda Precisa Criar Uma Conta (Cadastro Preservando Origem)
+## Fluxo 4 — Pessoa Ainda Precisa Criar Uma Conta (Cadastro Preservando Igreja e Convite)
 
 ```
-[Página da Igreja (/igrejas/<slug>) -> clica "Criar conta"]
+[Página Pública ou Tela de Convite da Igreja -> clica "Criar conta"]
         |
         v
-[GET /cadastro?origin=<slug>&nextAction=<seguir|vincular>]
+[GET /cadastro?origin=<slug>&invite=<invite_ref_opcional>]
         |
         v
-[Armazena `origin_church=<slug>` validado em estado de fluxo (state/cookie HttpOnly seguro)]
+[Armazena `origin_church=<slug>` + `invite_ref` validados em estado seguro (state/cookie HttpOnly)]
         |
         +--> Via E-mail + Senha:
-        |       1. Cria auth.users + dispara e-mail de verificação com link preservando `origin=<slug>`
+        |       1. Cria auth.users + dispara e-mail de verificação preservando `origin` + `invite_ref`
         |       2. Usuário confirma e-mail -> trigger/sync cria public.accounts (1:1 person_ref)
-        |       3. Sessão web_consumer ativada -> segue para Fluxo 5
+        |       3. Sessão web_consumer ativada -> segue para Fluxo 5 (sem vínculo silencioso!)
         |
         +--> Via Continuar com Google:
-                1. OAuth state criptografado/assinado preserva `origin=<slug>`
+                1. OAuth state criptografado/assinado preserva `origin` + `invite_ref`
                 2. Callback Google valida identidade verificada -> converge 1:1 para accounts.person_ref
-                3. Sessão web_consumer ativada -> segue para Fluxo 5
+                3. Sessão web_consumer ativada -> segue para Fluxo 5 (sem vínculo silencioso!)
 ```
 
 ---
@@ -109,70 +112,101 @@
 [Callback de Autenticação concluído com sessão válida (`web_consumer`)]
         |
         v
-[Servidor lê `origin` preservado]
+[Servidor lê `origin` e `invite_ref` preservados]
         |
         +--> `origin` ausente, inválido ou de igreja removida
         |       --> Redireciona com segurança para entrada padrão neutra (NUNCA para URL externa!)
         |
         +--> `origin` válido (igreja ativa existente)
-                --> Redireciona para /igrejas/<slug-validado>
+                --> Redireciona para página/experiência da igreja preservando `invite_ref` se presente
                 |
                 v
-        [Backend consulta em tempo real PostgreSQL/RLS estado da pessoa naquela igreja:]
-          • Já segue? (boolean individual — ZERO contagem pública ADR-004)
-          • Status atual em `church_memberships`? (none | pending | active | rejected | removed | blocked)
-                |
-                +--> Sem vínculo -> Exibe ação explícita "Solicitar Vínculo" (Fluxo 6)
-                +--> Vínculo active -> Carrega contexto da igreja (Fluxo 7)
+        [Backend consulta em tempo real PostgreSQL/RLS estado atual da pessoa naquela igreja:]
+          • Já possui vínculo `active` na igreja?
+                --> SIM: direciona imediatamente à experiência da igreja (zero duplicação — Fluxo 7)
+          • Possui status `'blocked'` na igreja?
+                --> SIM: exibe impossibilidade neutra de participação (convite bloqueado)
+          • Chegou com `invite_ref` válido e NÃO é `active` nem `blocked`?
+                --> SIM: apresenta tela/card de CONFIRMAÇÃO EXPRESSA (Fluxo 6A)
+          • Chegou SEM `invite_ref` (ex.: busca/Google)?
+                --> Exibe ações da página: "Seguir" / "Solicitar Vínculo Manual" (Fluxo 6B)
 ```
 
 ---
 
-## Fluxo 6 — Pessoa Solicita Vínculo Institucional e Aguarda Aprovação Manual
+## Fluxo 6 — Entrada por Convite (Automático c/ Confirmação) vs Solicitação Sem Convite (Manual)
 
+### Fluxo 6A — Convite Institucional (QR Code ou Endereço de Convite) → Vínculo Automático
 ```
-[Usuário autenticado na página da Igreja (/igrejas/<slug>)]
+[Usuário autenticado no contexto de convite válido (`invite_ref`) da Igreja]
         |
         v
-[Verifica status atual da igreja: `accepting_memberships`]
+[Sistema exibe tela clara: "Deseja confirmar sua participação como membro na <Nome da Igreja>?"]
         |
-        +--> `accepting_memberships = false`
-        |       --> UI informa que a igreja não está recebendo novas solicitações no momento
+        +--> Pessoa NÃO confirma / fecha / recusa
+        |       --> ZERO vínculo criado no banco! Pessoa permanece apenas visitante autenticada/seguidora opcional
         |
-        +--> `accepting_memberships = true` e usuário clica explicitamente em "Solicitar Vínculo"
+        +--> Pessoa CONFIRMA EXPRESSAMENTE (clique explícito + registro de aceite)
                 |
                 v
-        [POST server-side -> RPC `request_church_membership(church_id)` em ROLE authenticated]
+        [POST server-side -> RPC `accept_church_invite(church_id, invite_ref, confirmed=true)` em ROLE authenticated]
                 |
-                +--> Bloqueado (ex.: status anterior 'blocked') -> Erro server-side sem criar vínculo
+                v
+        [Validações atômicas no PostgreSQL:]
+          1. Identidade (`auth.uid()`) e conta `active` (`deleted_at IS NULL`);
+          2. Igreja destino existente, `deleted_at IS NULL` e elegível (`accepting_memberships` / `D2B-07`);
+          3. Condições do convite válido (`D2B-09`);
+          4. Ausência de bloqueio (`status = 'blocked'`) naquela igreja;
+          5. Prevenção de duplicidade (`idx_memberships_active_pending_blocked_unique`) + regra `D2B-08` para estado prévio;
+          6. Preservação integral de quaisquer outros vínculos em OUTRAS igrejas (não remove nem substitui);
                 |
-                +--> Sucesso -> Grava `church_memberships.status = 'pending'`
-                             -> UI exibe: "Solicitação enviada — aguardando aprovação manual da igreja"
-                             -> (Futuro / Painel Igreja Etapa 2): Administrador aprova ou recusa manualmente (`decide_church_membership`)
-                             -> Quando decidida, gera notificação essencial (`essential_notifications`)
+                +--> Falha em qualquer validação -> Rejeita sem criar vínculo nem alterar outros vínculos
+                |
+                +--> Válido -> Cria vínculo `status = 'active'` em `church_memberships`
+                               - Registra origem: `church_id` + canal/ID do convite/QR + timestamp confirmação
+                               - ZERO cargos (`membership_role_assignments` vazio) -> SOMENTE permissões básicas de membro
+                               - Mantém `churches.verification_status` independente (QR não verifica igreja!)
+                               - Grava trilha limpa em `security_audit_logs`
+                               --> Direciona pessoa à experiência da Igreja!
+```
+
+### Fluxo 6B — Solicitação de Vínculo Sem Convite Autorizado (Aprovação Manual Mantida)
+```
+[Usuário autenticado via Busca Interna (E3) ou Página Pública Genérica (Google, sem convite)]
+        |
+        v
+[Clica em "Solicitar Vínculo"]
+        |
+        v
+[POST server-side -> RPC `request_church_membership(church_id)` em ROLE authenticated]
+        |
+        +--> `accepting_memberships = false` ou status prévio `'blocked'` -> Erro server-side
+        +--> Sucesso -> Grava `church_memberships.status = 'pending'` (`membership_source = 'manual_request'`)
+                     -> UI: "Solicitação enviada — aguardando aprovação manual da igreja"
+                     -> Administrador da igreja decide manualmente (`decide_church_membership` no Painel da Igreja)
 ```
 
 ---
 
-## Fluxo 7 — Pessoa Já Possui Vínculo Ativo com Uma ou Mais Igrejas (`ADR-002`)
+## Fluxo 7 — Pessoa Já Possui Vínculo Ativo com Uma ou Mais Igrejas (`ADR-002` + `Rev.1`)
 
 ```
-[Usuário autenticado acessa /igrejas/<slug-B> (por Google, QR Code ou troca de contexto)]
+[Usuário autenticado acessa Igreja B (já sendo membro `active` e/ou com cargo na Igreja A)]
         |
         v
 [PostgreSQL/RLS valida em tempo real (sem confiar em claims antigos do JWT — ADR-002):]
         |
-        +--> Vínculo com Igreja B foi REVOGADO / ENCERRADO / BLOQUEADO recentemente
-        |       --> Bloqueio IMEDIATO de operações protegidas da Igreja B (`403`)
-        |       --> Usuário vê apenas dados públicos da Igreja B (ou estado real do vínculo)
+        +--> Cenário 7.1: Usuário JÁ tem vínculo `active` na Igreja B e escaneia QR/convite da própria Igreja B
+        |       --> NÃO cria vínculo duplicado e NÃO rebaixa nem remove cargos que já possua na Igreja B
+        |       --> Direciona diretamente à experiência da Igreja B
         |
-        +--> Usuário possui vínculo `active` na Igreja A e NÃO tem na Igreja B
-        |       --> Pode apenas seguir / solicitar vínculo na Igreja B (Fluxo 6)
-        |       --> ZERO exposição de pedidos de oração ou dados internos da Igreja A dentro da tela B
+        +--> Cenário 7.2: Usuário é `active` na Igreja A, ainda não tem vínculo na Igreja B e confirma convite/QR da Igreja B
+        |       --> Sistema cria vínculo `active` básico na Igreja B registrando origem do convite
+        |       --> Vínculo e eventuais cargos na Igreja A permanecem 100% INTACTOS (sem remoção/substituição)
+        |       --> Contextos A e B permanecem isolados (troca explícita de `p_context_church_id`)
         |
-        +--> Usuário possui vínculo `active` na Igreja B (além de opcionalmente na Igreja A)
-                --> Usuário seleciona explicitamente contexto `p_context_church_id = Igreja B`
-                --> Operações institucionais (ex.: se D2B-03 habilitar Pedido de Oração no PWA, ou no App Expo E3)
-                    validam `has_active_church_membership(Igreja B)` + `authorize_14_links(..., Igreja B, ...)`
-                    isolando 100% os dados da Igreja A e da Igreja B
+        +--> Cenário 7.3: Vínculo do usuário na Igreja B foi REVOGADO / REMOVIDO / BLOQUEADO recentemente
+                --> Bloqueio IMEDIATO de operações protegidas na Igreja B (`403` via `ADR-002`)
+                --> Se status for `'blocked'`, novo acesso via QR/convite da Igreja B é NEGADO no servidor
+                --> Se estado for `'removed_by_church'`/`'rejected'`, segue regra definida em `D2B-08`
 ```
