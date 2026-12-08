@@ -258,7 +258,7 @@ const FORBIDDEN_AUDIT_KEY_PATTERN =
 
 export function redactInviteSecrets(value: string): string {
   return value
-    .replace(/([?&](?:c|code|invite_code|inviteCode|serverProof|token)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/([?&#](?:c|code|invite_code|inviteCode|serverProof|token)=)[^&#\s]+/gi, '$1[REDACTED]')
     .replace(/\b[0-9a-f]{64}\b/gi, '[REDACTED_HEX64]');
 }
 
@@ -888,6 +888,17 @@ export async function verifyAndUnsealInviteStateEnvelope(
   return parsed;
 }
 
+/**
+ * Single-instance, process-local anti-replay store for sealed invite state nonces.
+ *
+ * SECURITY BOUNDARY / PRODUCTION LIMITATION:
+ * - In this Stage 2B isolated environment (and single-process deployments), the in-memory Map
+ *   enforces atomic single-use nonce consumption within the SAME Node/Deno process instance.
+ * - Across multiple horizontal instances / serverless replicas without sticky routing, an
+ *   in-memory store does NOT prevent cross-instance replay.
+ * - MANDATORY PRODUCTION PREREQUISITE before multi-instance scaling: replace with an atomic
+ *   distributed store (e.g., Redis `SET NX PX` or PostgreSQL `INSERT ... ON CONFLICT DO NOTHING`).
+ */
 export class InviteStateNonceStore {
   private readonly consumed = new Map<string, number>();
 

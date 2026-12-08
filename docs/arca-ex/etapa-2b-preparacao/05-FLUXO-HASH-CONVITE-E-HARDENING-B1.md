@@ -16,27 +16,32 @@ Por esse motivo, o Bloco B1 endurece o ciclo completo em **quatro fronteiras dis
 ## 2. Fluxo Ponta a Ponta (URL -> Navegador -> Servidor -> Banco)
 
 ```text
-[QR Code / URL Pública]
-  https://<dominio>/i/<church_uuid>?c=<raw_invite_code>
-        │   (raw_invite_code: CSRNG >= 24 bytes / 192 bits base64url, apenas sobre TLS)
+[QR Code / URL Pública (Fragmento #c= — Refinamento B2 pós-auditoria)]
+  https://<dominio>/i/<church_uuid>#c=<raw_invite_code>
+        │   (raw_invite_code: CSRNG >= 24 bytes / 192 bits base64url; o fragmento #c=... NÃO é
+        │    enviado pelo navegador na requisição HTTP GET inicial nem gravado em access logs/Referer)
         ▼
-[Navegador]
+[Navegador / Cliente Mobile]
+  - Web/PWA lê #c=<raw_invite_code> em memória no cliente, remove o fragmento imediatamente
+    via history.replaceState(null, '', '/i/<church_uuid>') e envia POST /api/invites/resolve (corpo JSON).
+  - App Mobile envia { churchId, inviteCode } via POST no corpo da requisição (sem GET /api/invites/resolve).
   - NUNCA armazena <raw_invite_code> ou prova derivada em localStorage, sessionStorage ou Cache Storage do SW.
   - Páginas /i/* e /api/invites/* emitem obrigatoriamente:
       Referrer-Policy: no-referrer
       Cache-Control: no-store
-  - O navegador NUNCA envia raw_invite_code ou p_invite_code_hash diretamente contra church_invites ou RPC cliente livre;
-    envia apenas confirmação explícita (POST /api/invites/accept { expressConfirmed: true }) com cookie HttpOnly.
+  - O navegador NUNCA envia p_invite_code_hash diretamente contra church_invites ou RPC cliente livre;
+    após resolver, envia apenas confirmação explícita (POST /api/invites/accept { expressConfirmed: true }) com cookie HttpOnly.
         │
         ▼
 [Camada de Servidor B2/B5 — Derivação & Envelope]
-  1. Lê <raw_invite_code> apenas na entrada SSR/API inicial e limpa imediatamente da URL de redirecionamento.
+  1. POST /api/invites/resolve recebe { churchId, inviteCode } apenas no corpo JSON (GET -> 405; query ?c= -> 400).
   2. Deriva prova vinculada à igreja com segredo exclusivo de servidor (ARKA_INVITE_HMAC_PEPPER):
        server_proof = HMAC-SHA256(ARKA_INVITE_HMAC_PEPPER, "arka-invite-v1:" || church_id || ":" || raw_invite_code)
   3. Sela { churchId, serverProof, nonce, exp } em cookie HttpOnly; SameSite=Lax; Secure; Path=/
      cifrado/autenticado por ARKA_AUTH_STATE_SECRET (nunca exposto em HTML, JSON, logs ou URLs).
-  4. Em /api/invites/accept: aplica rate limit, valida sessão autenticada + confirmação expressa + nonce/TTL,
-     consome o envelope e invoca accept_church_invite(church_id, server_proof, true) sob auth.uid().
+  4. Em /api/invites/accept: aplica rate limit, valida sessão autenticada + confirmação expressa + nonce/TTL
+     (InviteStateNonceStore em memória no sandbox; armazenamento atômico distribuído obrigatório em produção
+     multi-instância), consome o envelope e invoca accept_church_invite(church_id, server_proof, true) sob auth.uid().
         │
         ▼
 [PostgreSQL (Migration 001200 — Verificador Duplo)]

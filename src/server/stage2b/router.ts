@@ -276,10 +276,31 @@ export async function handleStage2bRequest(
     });
   }
 
-  // 5. Public/Consumer Invite Resolution (/api/invites/resolve)
+  // 5. Public/Consumer Invite Resolution (/api/invites/resolve) — POST ONLY (no raw code in URL/GET)
   if (pathname === '/api/invites/resolve') {
-    if (method !== 'GET' && method !== 'POST') {
-      return jsonNoStoreResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, {}, true);
+    if (method !== 'POST') {
+      return jsonNoStoreResponse(
+        {
+          error: 'METHOD_NOT_ALLOWED',
+          message: 'Use POST /api/invites/resolve com churchId e inviteCode no corpo JSON.',
+        },
+        405,
+        { Allow: 'POST', 'Set-Cookie': clearInviteCookieHeader(req, url) },
+        true,
+      );
+    }
+
+    if (
+      url.searchParams.has('c') ||
+      url.searchParams.has('inviteCode') ||
+      url.searchParams.has('code')
+    ) {
+      return jsonNoStoreResponse(
+        { error: 'FORBIDDEN_RAW_CODE_IN_QUERY_STRING' },
+        400,
+        { 'Set-Cookie': clearInviteCookieHeader(req, url) },
+        true,
+      );
     }
 
     const rl = ctx.rateLimiter.check('invite_resolve', `inv_res:${getClientKey(req)}`, nowMs);
@@ -287,10 +308,7 @@ export async function handleStage2bRequest(
       return rateLimit429Response(rl, { 'Referrer-Policy': 'no-referrer' });
     }
 
-    const body =
-      method === 'POST'
-        ? ((await req.json().catch(() => ({}))) as Record<string, unknown>)
-        : null;
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (hasForbiddenClientInviteField(url, body)) {
       return jsonNoStoreResponse(
@@ -334,12 +352,7 @@ export async function handleStage2bRequest(
       }
     }
 
-    const rawChurchId =
-      method === 'POST'
-        ? typeof body?.churchId === 'string'
-          ? body.churchId.trim()
-          : ''
-        : (url.searchParams.get('churchId') ?? '').trim();
+    const rawChurchId = typeof body.churchId === 'string' ? body.churchId.trim() : '';
 
     if (!UUID_REGEX.test(rawChurchId)) {
       return jsonNoStoreResponse(
@@ -351,13 +364,11 @@ export async function handleStage2bRequest(
     }
 
     const rawCode =
-      method === 'POST'
-        ? typeof body?.inviteCode === 'string'
-          ? body.inviteCode.trim()
-          : typeof body?.c === 'string'
-            ? body.c.trim()
-            : ''
-        : (url.searchParams.get('c') ?? url.searchParams.get('inviteCode') ?? '').trim();
+      typeof body.inviteCode === 'string'
+        ? body.inviteCode.trim()
+        : typeof body.c === 'string'
+          ? body.c.trim()
+          : '';
 
     if (!RAW_INVITE_CODE_REGEX.test(rawCode)) {
       return jsonNoStoreResponse(
@@ -526,6 +537,19 @@ export async function handleStage2bRequest(
       return jsonNoStoreResponse(
         { error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED' },
         403,
+        { 'Set-Cookie': clearInviteCookieHeader(req, url) },
+        true,
+      );
+    }
+
+    if (
+      url.searchParams.has('c') ||
+      url.searchParams.has('inviteCode') ||
+      url.searchParams.has('code')
+    ) {
+      return jsonNoStoreResponse(
+        { error: 'FORBIDDEN_RAW_CODE_IN_QUERY_STRING' },
+        400,
         { 'Set-Cookie': clearInviteCookieHeader(req, url) },
         true,
       );

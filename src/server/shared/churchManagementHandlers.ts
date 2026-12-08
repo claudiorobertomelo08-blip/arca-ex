@@ -792,8 +792,8 @@ export async function handleChurchManagementSubPath(
             {
               invite: resRows[0].res,
               // Exposed once to authorized manager over TLS with no-store & no-referrer for QR generation;
-              // never persisted in DB, logs, or returned by GET /invites.
-              joinPath: `/i/${churchId}?c=${rawCode}`,
+              // uses URL fragment (#c=...) so browsers NEVER send the raw code on the initial HTTP request.
+              joinPath: `/i/${churchId}#c=${rawCode}`,
             },
             sqlAction === 'activate_initial' ? 201 : 200,
             {},

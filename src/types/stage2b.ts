@@ -90,6 +90,18 @@ export interface ResolvePublicChurchResult {
   };
 }
 
+export interface ResolveInviteRequestBody {
+  churchId: string;
+  inviteCode?: string;
+  c?: string;
+}
+
+export interface AcceptInviteRequestBody {
+  churchId: string;
+  expressConfirmed: true;
+  inviteCode?: string;
+}
+
 export interface ResolveInviteResponse {
   state: InviteResolutionState;
   church: {

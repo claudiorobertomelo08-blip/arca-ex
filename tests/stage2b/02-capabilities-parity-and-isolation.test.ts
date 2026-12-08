@@ -18,6 +18,10 @@ import {
 import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from '../../src/server/stage2/crypto.ts';
 import { handleStage2AdminRequest } from '../../src/server/stage2/router.ts';
 import { handleStage2bRequest } from '../../src/server/stage2b/router.ts';
+import {
+  extractAndScrubInviteFragment,
+  extractInitialHttpPathFromJoinLink,
+} from '../../src/lib/inviteFragment.ts';
 
 // Sandbox-only test secrets (NEVER real production secrets)
 const TEST_SANDBOX_INVITE_SECRETS: InviteServerSecrets = {
@@ -28,6 +32,15 @@ const TEST_SANDBOX_INVITE_SECRETS: InviteServerSecrets = {
 function extractSetCookiePair(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
   return setCookieHeader.split(';')[0]?.trim() ?? '';
+}
+
+function extractRawCodeFromFragmentJoinPath(joinPath: string): string {
+  const parsed = new URL(`https://arkaex.example.test${joinPath}`);
+  expect(parsed.search).toBe('');
+  expect(parsed.hash.startsWith('#c=')).toBe(true);
+  const code = new URLSearchParams(parsed.hash.slice(1)).get('c');
+  expect(code).toBeTruthy();
+  return code!;
 }
 
 describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isolamento Soberano (403) e Criptografia de Convites QR', () => {
@@ -222,8 +235,15 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
         expect(resActivate.status).toBe(503);
 
         const resResolve = await call2b(
-          `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=AbCdEfGhIjKlMnOpQrStUvWx`,
-          {},
+          '/api/invites/resolve',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              churchId: STAGE2_SEED_IDS.churchEsperancaId,
+              inviteCode: 'AbCdEfGhIjKlMnOpQrStUvWx',
+            }),
+          },
           { secrets: bad },
         );
         expect(resResolve.status).toBe(503);
@@ -571,10 +591,66 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     expect(actRes.headers.get('Cache-Control')).toBe('no-store');
     const actJson = await actRes.json();
     const joinPath: string = actJson.joinPath;
-    const rawCode1 = new URL(`https://arkaex.example.test${joinPath}`).searchParams.get('c')!;
+    expect(joinPath).toMatch(
+      new RegExp(`^/i/${STAGE2_SEED_IDS.churchEsperancaId}#c=[A-Za-z0-9_-]{32,}$`),
+    );
+    expect(joinPath).not.toContain('?c=');
+    const rawCode1 = extractRawCodeFromFragmentJoinPath(joinPath);
     expect(rawCode1.length).toBeGreaterThanOrEqual(32);
 
-    // GET /invites returns masked metadata only (NEVER rawCode or hash)
+    // Proof 1: Initial HTTP request path sent by browser when opening QR link NEVER carries rawCode1
+    const initialHttpRequestPath = extractInitialHttpPathFromJoinLink(
+      joinPath,
+      'https://arkaex.example.test',
+    );
+    expect(initialHttpRequestPath).toBe(`/i/${STAGE2_SEED_IDS.churchEsperancaId}`);
+    expect(initialHttpRequestPath).not.toContain(rawCode1);
+    expect(initialHttpRequestPath).not.toContain('#');
+    expect(initialHttpRequestPath).not.toContain('?');
+
+    // Proof 2: Client fragment parser reads #c= AND removes fragment via history.replaceState
+    const simulatedLocation = new URL(`https://arkaex.example.test${joinPath}`);
+    const replaceStateCalls: Array<{ url: string }> = [];
+    const extractedFromFragment = extractAndScrubInviteFragment(simulatedLocation, {
+      replaceState: (_data, _unused, nextUrl) => {
+        const nextStr = String(nextUrl ?? '');
+        replaceStateCalls.push({ url: nextStr });
+        const updated = new URL(nextStr, 'https://arkaex.example.test');
+        simulatedLocation.pathname = updated.pathname;
+        simulatedLocation.search = updated.search;
+        simulatedLocation.hash = updated.hash;
+      },
+    });
+    expect(extractedFromFragment).toBe(rawCode1);
+    expect(replaceStateCalls).toEqual([{ url: `/i/${STAGE2_SEED_IDS.churchEsperancaId}` }]);
+    expect(simulatedLocation.hash).toBe('');
+    expect(simulatedLocation.href).not.toContain(rawCode1);
+
+    // Proof 3: GET /api/invites/resolve is strictly rejected (405 Allow: POST)
+    // and query-string ?c= / ?inviteCode= on POST is strictly rejected (400)
+    const getResolveBlocked = await callTest3(
+      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
+    );
+    expect(getResolveBlocked.status).toBe(405);
+    expect(getResolveBlocked.headers.get('Allow')).toBe('POST');
+    expect(getResolveBlocked.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(getResolveBlocked.headers.get('Cache-Control')).toBe('no-store');
+
+    const postQuerySmuggleBlocked = await callTest3(
+      `/api/invites/resolve?c=${encodeURIComponent(rawCode1)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          churchId: STAGE2_SEED_IDS.churchEsperancaId,
+          inviteCode: rawCode1,
+        }),
+      },
+    );
+    expect(postQuerySmuggleBlocked.status).toBe(400);
+    expect((await postQuerySmuggleBlocked.json()).error).toBe('FORBIDDEN_RAW_CODE_IN_QUERY_STRING');
+
+    // GET /invites returns masked metadata only (NEVER joinPath, rawCode or hash)
     const listRes = await callTest3(
       `/api/churches/${STAGE2_SEED_IDS.churchEsperancaId}/invites`,
       { headers: { Authorization: `Bearer ${pastorWebToken}` } },
@@ -584,12 +660,18 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     expect(listRes.headers.get('Cache-Control')).toBe('no-store');
     const listText = await listRes.text();
     expect(listText).not.toContain(rawCode1);
+    expect(listText).not.toContain('joinPath');
     expect(listText).not.toContain('invite_code_hash');
 
-    // Public anonymous resolve -> returns ok_valid + sealed HttpOnly; SameSite=Lax; Secure cookie, NO rawCode/serverProof in JSON
-    const res1 = await callTest3(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
-    );
+    // Public anonymous resolve via POST body -> returns ok_valid + sealed HttpOnly; SameSite=Lax; Secure cookie, NO rawCode/serverProof in JSON
+    const res1 = await callTest3('/api/invites/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode1,
+      }),
+    });
     expect(res1.status).toBe(200);
     expect(res1.headers.get('Referrer-Policy')).toBe('no-referrer');
     expect(res1.headers.get('Cache-Control')).toBe('no-store');
@@ -718,8 +800,15 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
 
     // Expired sealed envelope -> 401 INVITE_STATE_EXPIRED
     const resolvedExpiring = await callTest3(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
-      {},
+      '/api/invites/resolve',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          churchId: STAGE2_SEED_IDS.churchEsperancaId,
+          inviteCode: rawCode1,
+        }),
+      },
       { nowMs: 1_000_000, ttlMs: 5_000 },
     );
     const expiringCookie = extractSetCookiePair(resolvedExpiring.headers.get('Set-Cookie'));
@@ -743,10 +832,17 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     expect((await expiredAccept.json()).error).toBe('INVITE_STATE_EXPIRED');
 
     // Subject-bound cookie cannot be replayed by another user -> 403 INVITE_STATE_SUBJECT_MISMATCH
-    const boundForPendingRes = await callTest3(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
-      { headers: { Authorization: `Bearer ${pendingWebToken}` } },
-    );
+    const boundForPendingRes = await callTest3('/api/invites/resolve', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${pendingWebToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode1,
+      }),
+    });
     const boundCookie = extractSetCookiePair(boundForPendingRes.headers.get('Set-Cookie'));
     const stolenByFresh = await callTest3('/api/invites/accept', {
       method: 'POST',
@@ -764,9 +860,14 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     expect((await stolenByFresh.json()).error).toBe('INVITE_STATE_SUBJECT_MISMATCH');
 
     phaseNowMs += 70_000;
-    const res1FreshWindow = await callTest3(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
-    );
+    const res1FreshWindow = await callTest3('/api/invites/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode1,
+      }),
+    });
     const cookie1FreshPair = extractSetCookiePair(res1FreshWindow.headers.get('Set-Cookie'));
 
     // Valid accept with privilege query tampering -> creates active basic membership (0 roles), consumes nonce, clears cookie
@@ -807,7 +908,21 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     expect(replayCookieRes.status).toBe(409);
     expect((await replayCookieRes.json()).error).toBe('INVITE_STATE_ALREADY_CONSUMED');
 
-    // Mobile idempotent re-entry preserves 0 roles and doesn't touch Church B membership
+    // Mobile POST resolve & idempotent re-entry via JSON body ONLY (zero GET dependency), preserves 0 roles and doesn't touch Church B membership
+    const mobileResolve = await callTest3('/api/invites/resolve', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${freshMobileToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode1,
+      }),
+    });
+    expect(mobileResolve.status).toBe(200);
+    expect((await mobileResolve.json()).state).toBe('ok_valid');
+
     const mobileAcceptIdempotent = await callTest3('/api/invites/accept', {
       method: 'POST',
       headers: {
@@ -825,10 +940,17 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
 
     // D2B-08 full re-entry matrix via HTTP /api/invites/accept
     const resolveFreshCookie = async (tok: string) => {
-      const r = await callTest3(
-        `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
-        { headers: { Authorization: `Bearer ${tok}` } },
-      );
+      const r = await callTest3('/api/invites/resolve', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tok}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          churchId: STAGE2_SEED_IDS.churchEsperancaId,
+          inviteCode: rawCode1,
+        }),
+      });
       return extractSetCookiePair(r.headers.get('Set-Cookie'));
     };
 
@@ -912,9 +1034,14 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     );
     expect(pauseRes.status).toBe(200);
 
-    const resolveWhilePaused = await callTest3(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode1)}`,
-    );
+    const resolveWhilePaused = await callTest3('/api/invites/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode1,
+      }),
+    });
     expect((await resolveWhilePaused.json()).state).toBe('invite_inactive_or_rotated');
 
     const acceptWhilePaused = await callTest3('/api/invites/accept', {
@@ -952,7 +1079,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     );
     expect(rotateRes.status).toBe(200);
     const rotateJson = await rotateRes.json();
-    const rawCode2 = new URL(`https://arkaex.example.test${rotateJson.joinPath}`).searchParams.get('c')!;
+    const rawCode2 = extractRawCodeFromFragmentJoinPath(rotateJson.joinPath);
     expect(rawCode2).not.toBe(rawCode1);
 
     const oldCookieAfterRotate = await callTest3('/api/invites/accept', {
@@ -966,9 +1093,14 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     });
     expect(oldCookieAfterRotate.status).toBe(409);
 
-    const newResolve = await callTest3(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode2)}`,
-    );
+    const newResolve = await callTest3('/api/invites/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode2,
+      }),
+    });
     expect((await newResolve.json()).state).toBe('ok_valid');
     const cookie2Pair = extractSetCookiePair(newResolve.headers.get('Set-Cookie'));
 
@@ -1011,7 +1143,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     expect(dbDump.dump).not.toContain(TEST_SANDBOX_INVITE_SECRETS.inviteHmacPepper);
     expect(dbDump.dump).not.toContain(TEST_SANDBOX_INVITE_SECRETS.authStateSecret);
 
-    // Verify sanitizeAuditMetadata strips all invite/secret keys & redacts query codes / 64-hex hashes
+    // Verify sanitizeAuditMetadata strips all invite/secret keys & redacts fragment/query codes / 64-hex hashes
     const cleaned = sanitizeAuditMetadata({
       invite_code: rawCode1,
       inviteCode: rawCode1,
@@ -1020,10 +1152,11 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       dbVerifier: 'b'.repeat(64),
       ark_invite_ctx: 'v1.iv.cipher',
       c: rawCode1,
-      note: `Erro ao validar /i/${churchVerifiedBId}?c=${rawCode1} hash=${'f'.repeat(64)}`,
+      note: `Erro ao validar /i/${churchVerifiedBId}#c=${rawCode1} legacy=/i/${churchVerifiedBId}?c=${rawCode2} hash=${'f'.repeat(64)}`,
     });
     expect(Object.keys(cleaned)).toEqual(['note']);
     expect(String(cleaned.note)).not.toContain(rawCode1);
+    expect(String(cleaned.note)).not.toContain(rawCode2);
     expect(String(cleaned.note)).not.toContain('f'.repeat(64));
     expect(String(cleaned.note)).toContain('[REDACTED]');
     expect(String(cleaned.note)).toContain('[REDACTED_HEX64]');
@@ -1039,15 +1172,35 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
     // 1. invite_resolve (30 req/min -> 31st = 429)
     for (let i = 0; i < 30; i++) {
       const r = await call2b(
-        `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${fakeCode}`,
-        { headers: { 'x-forwarded-for': '198.51.100.10' } },
+        '/api/invites/resolve',
+        {
+          method: 'POST',
+          headers: {
+            'x-forwarded-for': '198.51.100.10',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            churchId: STAGE2_SEED_IDS.churchEsperancaId,
+            inviteCode: fakeCode,
+          }),
+        },
         { nowMs: fixedNow, rl: dedicatedRl },
       );
       expect(r.status).toBe(200);
     }
     const rResolve31 = await call2b(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${fakeCode}`,
-      { headers: { 'x-forwarded-for': '198.51.100.10' } },
+      '/api/invites/resolve',
+      {
+        method: 'POST',
+        headers: {
+          'x-forwarded-for': '198.51.100.10',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          churchId: STAGE2_SEED_IDS.churchEsperancaId,
+          inviteCode: fakeCode,
+        }),
+      },
       { nowMs: fixedNow, rl: dedicatedRl },
     );
     expect(rResolve31.status).toBe(429);
@@ -1172,7 +1325,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       },
     );
     expect(actRes.status).toBe(201);
-    const rawCode = new URL(`https://arkaex.example.test${(await actRes.json()).joinPath}`).searchParams.get('c')!;
+    const rawCode = extractRawCodeFromFragmentJoinPath((await actRes.json()).joinPath);
 
     await call2b(`/api/churches/${STAGE2_SEED_IDS.churchEsperancaId}/profile`, {
       method: 'PATCH',
@@ -1180,9 +1333,14 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       body: JSON.stringify({ accepting_memberships: false }),
     });
 
-    const closedResolve = await call2b(
-      `/api/invites/resolve?churchId=${STAGE2_SEED_IDS.churchEsperancaId}&c=${encodeURIComponent(rawCode)}`,
-    );
+    const closedResolve = await call2b('/api/invites/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        churchId: STAGE2_SEED_IDS.churchEsperancaId,
+        inviteCode: rawCode,
+      }),
+    });
     expect((await closedResolve.json()).state).toBe('not_accepting_memberships');
 
     await call2b(`/api/churches/${STAGE2_SEED_IDS.churchEsperancaId}/profile`, {

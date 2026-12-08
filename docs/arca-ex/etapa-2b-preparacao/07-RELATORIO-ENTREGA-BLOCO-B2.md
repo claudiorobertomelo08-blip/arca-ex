@@ -1,142 +1,206 @@
-# Relatório de Entrega e Evidência Executável — Etapa 2B — Bloco B2
+# Relatório de Entrega e Evidência Executável — Etapa 2B — Bloco B2 (Pós-Auditoria)
 
-**Escopo executado:** Exclusivamente **Bloco B2** (`Capability web_consumer`, paridade `mobile` × `web_consumer` sem privilégio por canal, isolamento soberano `403`, extração da gestão institucional compartilhada `/api/churches/:churchId/*` e camada criptográfica de servidor para convites QR).  
+**Escopo executado:** Exclusivamente **Bloco B2** (`Capability web_consumer`, paridade `mobile` × `web_consumer` sem privilégio por canal, isolamento soberano `403`, extração da gestão institucional compartilhada `/api/churches/:churchId/*`, camada criptográfica de convites QR e correções pós-auditoria do commit `b317c8a852f37947ca42365aca574029a434da85`).  
 **Base de referência:** `04-PLANO-IMPLEMENTACAO-E-ACEITE-E2B.md` · `03-CONTRATOS-E-INTERFACES-E2B.md` · `05-FLUXO-HASH-CONVITE-E-HARDENING-B1.md` · `06-RELATORIO-VALIDACAO-FINAL-B1.md` · Decisões `D2B-01..D2B-09`, `ADR-001 Rev.1`, `ADR-002 Rev.1`, `ADR-003`, `ADR-004`.  
-**Declaração de governança:** **Bloco B3 NÃO iniciado**, **nenhum deploy realizado**, **nenhuma migration aplicada no Supabase remoto**, **nenhuma alteração em produção**, **nenhuma alteração retroativa** nas migrations `000100..001000` (Etapas 1 e 2) nem nas migrations do Bloco B1 (`001100..001300`).
+**Limites de autorização:** **Bloco B3 NÃO iniciado**, **nenhum deploy realizado**, **nenhuma migration aplicada no Supabase remoto**, **nenhum segredo real configurado**, **nenhuma alteração em produção**, **nenhuma integração externa com credenciais reais**, e **nenhuma alteração retroativa** nas migrations `000100..001000` (Etapas 1 e 2) nem nas migrations do Bloco B1 (`001100..001300`).
 
 ---
 
-## 1. Inventário Completo de Arquivos Criados e Alterados no Bloco B2
+## 1. Inventário de Arquivos Criados e Alterados no Bloco B2 (Incluindo Correções Pós-Auditoria)
 
 | Status | Caminho | Finalidade no Bloco B2 |
 |---|---|---|
-| Atualizado | `supabase/functions/_shared/security.ts` | Suporte a `web_consumer` (`arka_web_consumer`), classe `church_management` (`mobile`, `web_consumer`, `web_admin`), `mobile_or_web_consumer`, limites de rate B2, expansão de `FORBIDDEN_AUDIT_KEY_PATTERN` + `redactInviteSecrets`, cabeçalhos `no-store`/`no-referrer`, CSRNG `>= 24 bytes`, `ARKA_INVITE_HMAC_PEPPER`, envelope AES-256-GCM (`ARKA_AUTH_STATE_SECRET`), `constantTimeEqual` e `InviteStateNonceStore`. |
-| Atualizado | `supabase/functions/admin-gateway/index.ts` | Mapeamento de `/churches/*` para classe `church_management` com suporte a `mobile`, `web_consumer` e `web_admin`, preservando `403` absoluto em `/admin/*`, `/sovereign/*` e `/financial/*` para `mobile` e `web_consumer`. |
+| Atualizado | `supabase/functions/_shared/security.ts` | Suporte a `web_consumer` (`arka_web_consumer`), classe `church_management` (`mobile`, `web_consumer`, `web_admin`), `mobile_or_web_consumer`, rate limits B2, `FORBIDDEN_AUDIT_KEY_PATTERN` + `redactInviteSecrets` (cobrindo também `#c=` em fragmentos), cabeçalhos `no-store`/`no-referrer`, CSRNG `>= 24 bytes`, `ARKA_INVITE_HMAC_PEPPER`, envelope AES-256-GCM (`ARKA_AUTH_STATE_SECRET`), `constantTimeEqual` e aviso formal de instância única em `InviteStateNonceStore`. |
+| Atualizado | `supabase/functions/admin-gateway/index.ts` | Roteamento de `/churches/*` para classe `church_management` (`mobile`, `web_consumer`, `web_admin`) mantendo `403` absoluto em `/admin/*`, `/sovereign/*` e `/financial/*` para `mobile` e `web_consumer`. |
 | Atualizado | `supabase/functions/essential-notifications-dispatch/index.ts` | Documentação explícita do bloqueio `403` para `mobile` e `web_consumer` via `assertRouteCapability(claims, 'web_admin', jwtConfig)`. |
-| Atualizado | `.env.example` | Inclusão das chaves de ambiente `ARKA_WEB_CONSUMER_AUDIENCE="arka_web_consumer"`, `ARKA_INVITE_HMAC_PEPPER=""` e `ARKA_AUTH_STATE_SECRET=""` (sem valores reais/segredos). |
-| Atualizado | `src/types/stage2.ts` | Correção do enum de status de vínculo `'left'` → `'ended_by_user'` alinhado ao PostgreSQL (`ADR-002`). |
-| Criado | `src/types/stage2b.ts` | Contratos tipados da Etapa 2B (projeção pública, estados de convite, metadados sem segredo e payloads de aceite/gestão). |
-| Atualizado | `src/server/stage2/crypto.ts` | Adição de `webConsumerAudience` opcional ao `getJwtValidationConfig()` mantendo compatibilidade integral com Etapas 1 e 2. |
-| Atualizado | `src/server/stage2/db.ts` | Adição do executor `asAnon` ao `Stage2Db` para resolução pública estrita com `ROLE anon`. |
-| Criado | `src/server/shared/churchManagementHandlers.ts` | Camada compartilhada de gestão institucional (`/api/churches/:churchId/*`) extraída de Stage 2, com paridade `mobile`/`web_consumer`/`web_admin`, validação obrigatória de `x-church-context` (`p_context_church_id`), `authorize_14_links`, revogação imediata `ADR-002` e endpoints de gestão de convites/QR (`/invites`, `/invites/{activate,pause,resume,rotate,revoke}`). |
-| Atualizado | `src/server/stage2/router.ts` | Delegação limpa de `/api/admin/churches/:churchId/*` para `handleChurchManagementSubPath` com `allowInviteManagement: false`, preservando `ALLOWED_MODERATION_STATUSES`, `ALLOWED_MODERATION_ACTIONS` e escopo negativo (`qr-code` → `404`). |
-| Criado | `src/server/stage2b/router.ts` | Roteador HTTP da Etapa 2B (`/api/churches/*`, `/api/invites/resolve`, `/api/invites/accept`) com bloqueio `403` na superfície restrita (`/api/admin/*`, `/api/auth/session`, `/api/auth/mfa/*`, `/api/sovereign/*`, `/api/financial/*`), checagem CSRF `Origin`, cookie `HttpOnly` AES-GCM e consumo único de nonce. |
-| Atualizado | `server.ts` | Instanciação compartilhada de `InviteStateNonceStore` e roteamento de `/api/invites`, `/api/invites/*` e `/api/churches/*` para `handleStage2bRequest`, preservando todas as rotas de Stage 2. |
-| Criado | `tests/stage2b/02-capabilities-parity-and-isolation.test.ts` | Suíte executável completa (5 cenários integrados com `PGlite` real) cobrindo fail-closed `503` de segredos, paridade `D2B-03/D2B-05`, isolamento `403` HTTP+Edge, criptografia de convites, anti-replay, `D2B-08`/`D2B-09`, rate limits `429` e revogação imediata `ADR-002`. |
-| Atualizado | `tests/deno/edge_functions_real_deno.test.ts` | Adição de casos `web_consumer` (`arka_web_consumer`) validando `403` em `/admin/*`, `/sovereign/*` e `essential-notifications-dispatch` e `200` em `/churches/*`. |
+| Atualizado | `.env.example` | Chaves de ambiente `ARKA_WEB_CONSUMER_AUDIENCE="arka_web_consumer"`, `ARKA_INVITE_HMAC_PEPPER=""` e `ARKA_AUTH_STATE_SECRET=""` (placeholders vazios; zero segredos reais). |
+| Atualizado | `src/types/stage2.ts` | Correção de enum de vínculo `'left'` → `'ended_by_user'` alinhado ao PostgreSQL (`ADR-002`). |
+| Criado | `src/types/stage2b.ts` | Contratos tipados da Etapa 2B, incluindo `ResolveInviteRequestBody` e `AcceptInviteRequestBody` (POST JSON body). |
+| Criado *(pós-auditoria)* | `src/lib/inviteFragment.ts` | Utilitário puro Web-Standard (`extractInitialHttpPathFromJoinLink` e `extractAndScrubInviteFragment`) para leitura cliente do fragmento `#c=<rawCode>` e remoção imediata do endereço visível via `history.replaceState(...)`, evitando envio do código na requisição HTTP inicial. |
+| Atualizado | `src/server/stage2/crypto.ts` | Adição de `webConsumerAudience` opcional em `getJwtValidationConfig()` sem quebrar Etapas 1 e 2. |
+| Atualizado | `src/server/stage2/db.ts` | Executor `asAnon` para resolução pública com `ROLE anon`. |
+| Criado + Atualizado *(pós-auditoria)* | `src/server/shared/churchManagementHandlers.ts` | Camada compartilhada `/api/churches/:churchId/*` (`14 elos` + `ADR-002` + `x-church-context`) e gestão de convites; corrigido para emitir `joinPath: "/i/{churchId}#c={rawCode}"` (fragmento `#c=`, exibido uma única vez em `activate`/`rotate` com `no-store` e `no-referrer`; nunca retornado em `GET /invites`). |
+| Atualizado | `src/server/stage2/router.ts` | Delegação limpa de `/api/admin/churches/:churchId/*` para `handleChurchManagementSubPath` (`allowInviteManagement: false`), preservando escopo negativo Stage 2 (`qr-code` → `404`). |
+| Criado + Atualizado *(pós-auditoria)* | `src/server/stage2b/router.ts` | Roteador Stage 2B com isolamento `403` (`/api/admin/*`, `/api/auth/session`, `/api/auth/mfa/*`, `/api/sovereign/*`, `/api/financial/*`); corrigido para restringir `/api/invites/resolve` exclusivamente a **`POST`** (corpo JSON, rejeitando `GET` com **`405 Allow: POST`**) e bloquear qualquer código bruto na query string (`?c=`, `?inviteCode=`, `?code=`) com **`400 FORBIDDEN_RAW_CODE_IN_QUERY_STRING`** em `/api/invites/resolve` e `/api/invites/accept`. |
+| Atualizado | `server.ts` | Instanciação compartilhada de `InviteStateNonceStore` e roteamento de `/api/invites`, `/api/invites/*` e `/api/churches/*` para `handleStage2bRequest`. |
+| Criado + Atualizado *(pós-auditoria)* | `tests/stage2b/02-capabilities-parity-and-isolation.test.ts` | 5 suítes executáveis em `PGlite` cobrindo `503` fail-closed, paridade `D2B-03/D2B-05`, link QR em fragmento `#c=`, prova de URL HTTP inicial sem código, remoção cliente com `history.replaceState`, bloqueio `405`/`400` de `GET` e query string, `POST` Web e Mobile sem `GET`, criptografia HMAC + AES-GCM + `HttpOnly`, anti-replay `409`, matriz `D2B-08`/`D2B-09`, rate limit `429` e revogação imediata `ADR-002`. |
+| Atualizado *(não executado por falta de `deno`)* | `tests/deno/edge_functions_real_deno.test.ts` | Casos `web_consumer` (`403` em `/admin/*`, `/sovereign/*`, `essential-notifications-dispatch`; `200` em `/churches/*`). |
+| Atualizado *(pós-auditoria)* | `docs/arca-ex/etapa-2b-preparacao/{03,04,05,07}*.md` | Harmonização documental do fluxo de convite com fragmento `#c=`, `history.replaceState`, `POST /api/invites/resolve`, limitação de `InviteStateNonceStore` em instância única e clareza de evidências/Git. |
 
 ---
 
-## 2. Arquitetura de Capabilities, Paridade `D2B-03`/`D2B-05` e Isolamento `403`
+## 2. Correção Pós-Auditoria do Fluxo de Convite QR (`#c=` + `history.replaceState` + `POST`)
 
-### 2.1 Modelo de Capabilities e Binding de Audiência
-- **`mobile`** (`aud: arka_mobile`): aplicativo Expo.
-- **`web_consumer`** (`aud: arka_web_consumer`): Web/PWA pública (`D2B-03`).
-- **`web_admin`** (`aud: arka_web_admin`): painel administrativo separado (`apps/admin-web`).
+### 2.1 Problema Corrigido
+Na revisão do commit `b317c8a852f37947ca42365aca574029a434da85`, `joinPath` usava query string (`/i/{churchId}?c={rawCode}`) e `/api/invites/resolve` aceitava `GET ?c=`, fazendo o código bruto circular na requisição HTTP inicial, URL de navegador e possíveis logs de proxy/acesso.
 
-Na validação JWT (`verifyHs256Jwt` / `assertRouteCapability`), o canal é autenticado com correspondência estrita entre `capability` e `aud`. Nenhum token é rejeitado ou privilegiado apenas por estética de payload: se a claim `capability` divergir da audiência configurada ou se o `aal` exigido (`aal2` para painel soberano/admin) estiver ausente, a requisição falha em `401`/`403`.
-
-### 2.2 Classe `church_management` sem Privilégio pelo Canal
-Em `/api/churches/:churchId/*` (`src/server/stage2b/router.ts` → `handleSharedChurchManagementRequest`) e no Edge `admin-gateway` (`/churches/*`):
-1. São aceitas as capabilities `'mobile'`, `'web_consumer'` e `'web_admin'` **exclusivamente** como canais de acesso equivalentes.
-2. O canal **nunca** concede permissão por si só: cada operação executa sob `db.asAuthenticatedRls(claims, ...)` no PostgreSQL validando `auth.uid()`, conta ativa, `church_memberships.status = 'active'` em tempo real (`ADR-002`), `p_context_church_id` (quando `x-church-context` é enviado, divergência retorna `403` imediato antes da consulta) e os **14 elos** (`authorize_14_links`).
-3. Membro ativo sem cargos, líder de outro ministério/unidade fora do escopo ou gestor de outra igreja recebe **`403`** tanto em `'mobile'` quanto em `'web_consumer'`.
-
-### 2.3 Superfície Restrita Soberana e Exclusiva `web_admin` (`403` Determinístico)
-Tanto `'mobile'` quanto `'web_consumer'` recebem **`403`** determinístico (HTTP e Edge) em:
-- `/api/admin/*`
-- `/api/auth/session` e `/api/auth/mfa/*`
-- `/api/sovereign/*` e `/sovereign/*` (Edge)
-- `/api/financial/*` e `/financial/*` (Edge)
-- `/admin/*` (Edge `admin-gateway`)
-- `essential-notifications-dispatch` (Edge)
-
-`'web_admin'` permanece integralmente subordinado ao vínculo `aud = arka_web_admin`, `aal2` em rotas sensíveis e `is_sovereign_admin()` para administração da plataforma.
+### 2.2 Novo Contrato Validado no Bloco B2
+1. **Emissão/Rotação (uma única vez ao gestor autorizado):** `POST /api/churches/:churchId/invites/{activate,rotate}` retorna `joinPath: "/i/{churchId}#c={rawCode}"` sob `Cache-Control: no-store` e `Referrer-Policy: no-referrer`. `GET /api/churches/:churchId/invites` retorna somente metadados mascarados (`tokenPrefix`, `status`, datas) sem `joinPath`, `rawCode` ou hash.
+2. **Abertura do QR/Link no navegador:** por definição de URI, o fragmento `#c={rawCode}` **não é enviado pelo navegador na requisição HTTP inicial** para `/i/{churchId}` (`extractInitialHttpPathFromJoinLink` produz exclusivamente `/i/{churchId}`).
+3. **Processamento cliente (contrato pronto para B3/Web):** `extractAndScrubInviteFragment(location, history)` lê `#c={rawCode}` da memória do navegador e chama imediatamente `history.replaceState(null, '', '/i/{churchId}')`, removendo o fragmento da barra de endereços e do histórico antes de seguir o fluxo.
+4. **Resolução (`POST /api/invites/resolve` exclusivo):**
+   - Cliente Web/PWA e cliente Mobile enviam `{ churchId, inviteCode }` no corpo JSON de `POST /api/invites/resolve`;
+   - `GET /api/invites/resolve` (ou qualquer método ≠ `POST`) é rejeitado com **`405 METHOD_NOT_ALLOWED`** e `Allow: POST`;
+   - Qualquer tentativa de enviar `?c=`, `?inviteCode=` ou `?code=` na query string de `/api/invites/resolve` ou `/api/invites/accept` é rejeitada com **`400 FORBIDDEN_RAW_CODE_IN_QUERY_STRING`**;
+   - Preserva integralmente `ARKA_INVITE_HMAC_PEPPER`, double-verifier PostgreSQL (`001200`), cookie `HttpOnly; SameSite=Lax; Path=/` (`Secure` em HTTPS/produção) cifrado com AES-256-GCM (`ARKA_AUTH_STATE_SECRET`), consumo único de `nonce`, expiração, proteção CSRF `Origin`, `expressConfirmed === true`, `Referrer-Policy: no-referrer` e `Cache-Control: no-store`.
+5. **Fluxo Mobile (`capability: 'mobile'`):** envia `{ churchId, inviteCode }` em `POST /api/invites/resolve` e `POST /api/invites/accept` no corpo JSON, sem depender de `GET`.
+6. **Sanitização de logs e auditoria:** `FORBIDDEN_AUDIT_KEY_PATTERN` e `redactInviteSecrets` bloqueiam e mascaram chaves sensíveis, hex-64 e URLs tanto com `?c=` quanto com `#c=`.
 
 ---
 
-## 3. Camada Criptográfica de Convites QR, Gestão de Segredos e Fluxos
+## 3. Limitação Formalizada do Armazenamento de Nonce (`InviteStateNonceStore`)
 
-### 3.1 Geração, Derivação e Armazenamento Sem Texto Puro (`Fail-Closed`)
-1. **Segredos de servidor obrigatórios (`getInviteServerSecrets`):**
-   - `ARKA_INVITE_HMAC_PEPPER` e `ARKA_AUTH_STATE_SECRET` devem ter no mínimo **32 caracteres**, não podem corresponder a placeholders conhecidos (`replace`, `changeme`, `dev`, etc.) e devem ser **distintos entre si**.
-   - Se qualquer segredo estiver ausente, curto, fraco ou repetido, todas as rotas de emissão, gestão, resolução e aceite de convites falham fechadas com **`503 SERVICE_UNAVAILABLE`** (`SERVER_SECRET_MISCONFIGURED`).
-2. **Emissão/Rotação pelo gestor (`POST /api/churches/:churchId/invites/{activate,rotate}`):**
-   - Exige `confirmManager: true`, conta/vínculo ativo, `14 elos` no contexto da igreja e `verification_status = 'verified'` (`D2B-07`).
-   - Gera código aleatório via CSRNG (`generateCsrngInviteCode`, 24 bytes = 192 bits em Base64URL) + `tokenPrefix` mascarado de 8 caracteres.
-   - Deriva `serverProof = HMAC-SHA256(ARKA_INVITE_HMAC_PEPPER, "arka-invite-v1:" + churchId + ":" + rawCode)` e envia ao RPC B1 `manage_church_invite(...)`, onde o PostgreSQL aplica um segundo SHA-256 (`digest`) antes de persistir `invite_code_hash`.
-   - O código bruto e o `serverProof` **nunca** são gravados em banco nem em `security_audit_logs`.
+- **Implementação atual no Bloco B2:** `InviteStateNonceStore` (`supabase/functions/_shared/security.ts`) utiliza um `Map<string, number>` em memória local com limpeza por `exp`.
+- **Escopo real da garantia:** no ambiente isolado e em implantações de **única instância/processo**, garante consumo atômico e bloqueio anti-replay (`409 INVITE_STATE_ALREADY_CONSUMED`). **NÃO oferece proteção anti-replay distribuída entre múltiplas réplicas horizontais ou funções serverless sem afinidade de estado.**
+- **Pré-requisito obrigatório de produção e escala:** antes de operar com múltiplas instâncias paralelas em produção, é **obrigatório** substituir o armazenamento em memória por registro atômico compartilhado (por exemplo Redis `SET NX PX` ou tabela PostgreSQL com `INSERT ... ON CONFLICT DO NOTHING`), mantendo o contrato `consume(nonce, expMs)`.
+- **Regra de integridade desta entrega:** nenhuma proteção distribuída de nonce é declarada como implementada no Bloco B2, e nenhuma migration ou integração remota foi criada nesta etapa para esse fim.
 
-### 3.2 Fluxo de Resolução (`GET/POST /api/invites/resolve`) e Envelope Selado
-1. Recebe `churchId` + `c` (código bruto). Rejeita qualquer payload cliente contendo `p_invite_code_hash`, `invite_code_hash`, `serverProof`, `invite_code_proof` ou `pepper` com **`400`**.
-2. Quando o código atende ao formato mínimo e `churchId` é UUID válido, computa `serverProof` e consulta `ROLE anon` via `resolve_public_church_invite(p_church_id, p_invite_code_hash)`.
-3. Respostas retornam sempre `Cache-Control: no-store` e `Referrer-Policy: no-referrer` (e `expiresAt` com zero exposição de PII, contadores `ADR-004`, código bruto ou hash).
-4. **Quando `state === 'valid'`:** emite envelope selado com **AES-256-GCM** (`sealInviteStateEnvelope` usando `ARKA_AUTH_STATE_SECRET`), contendo `{ v: 1, nonce, churchId, serverProof, boundSub?, iat, exp }`, entregue exclusivamente em cookie **`ark_invite_ctx`** com flags `HttpOnly; SameSite=Lax; Path=/` (e `; Secure` em HTTPS/produção). O `joinPath`/`redirectTo` não carrega `serverProof`, token de sessão nem cargos.
+---
 
-### 3.3 Fluxo de Aceite (`POST /api/invites/accept`)
-1. Exige `Origin` válido contra `Host` permitido (proteção CSRF quando `Origin` está presente), token autenticado válido (`mobile` ou `web_consumer`), e `expressConfirmed === true` (parâmetros falsificados como `?role=admin` ou `?skipConfirm=1` são ignorados e não criam vínculos nem cargos).
-2. **Canal `web_consumer`:** o cookie `ark_invite_ctx` é **obrigatório**, deve decifrar autenticamente via AES-256-GCM, não pode estar expirado (`ttl` máx. 15 min), precisa coincidir com o `churchId` solicitado (e com `boundSub` se vinculado), e o `nonce` é consumido **uma única vez** em `InviteStateNonceStore` (reuso retorna `409 INVITE_STATE_REPLAY`).
-3. **Canal `mobile`:** pode usar `ark_invite_ctx` ou `c` direto (validado com `ARKA_INVITE_HMAC_PEPPER` no servidor); cliente **não** pode injetar hash/prova pré-calculada (`400`).
-4. Chama a RPC `accept_church_invite(churchId, dbVerifier, true)` aplicando toda a matriz `D2B-08` (`active` idempotente mantendo cargos, `pending` promovido, `ended_by_user` reativado, `blocked`/`removed_by_church`/`rejected` bloqueados exigindo fluxo manual, zero linhas em `membership_role_assignments`).
-5. **Toda resposta de `/api/invites/accept`** (sucesso ou erro) limpa `ark_invite_ctx` (`Max-Age=0`) e reforça `Cache-Control: no-store` + `Referrer-Policy: no-referrer`.
+## 4. Separação Rigorosa das Evidências de Validação e Logs Brutos
 
-### 3.4 Políticas de Rate Limiting B2 (`SlidingWindowRateLimiter`)
-| Política | Janela | Limite | Erro |
+### 4.1 Classificação Honesta por Tipo de Verificação
+
+| Categoria | Itens | Status Real | Escopo / Observação |
 |---|---|---|---|
-| `church_management_mutations` | 60s | 60 req | `429` + `Retry-After` |
-| `invite_resolve` | 60s | 30 req | `429` + `Retry-After` |
-| `invite_accept` | 60s | 10 req | `429` + `Retry-After` |
-| `invite_manage` | 60s | 20 req | `429` + `Retry-After` |
+| **Testes efetivamente executados no sandbox (`PGlite` + Vitest)** | `npm run test:stage2b` (`13/13`), `npm run test:stage1` (`35/35`), `npm run test:stage2` (`12/12`), `npm run test:all` (`60/60`) | **EXECUTADO E APROVADO (60/60)** | Executados localmente em `2026-12-08T14:10:58Z–14:12:45Z` contra PostgreSQL real simulado via `@electric-sql/pglite` com `ROLE anon`, `ROLE authenticated`, HMAC/AES-GCM e handlers Web-Standard. |
+| **Verificações de tipagem e bundle no sandbox** | `npm run lint` (`tsc --noEmit`), `npm run build` (`vite build`) | **EXECUTADO E APROVADO (0 erros)** | Executados localmente após a última edição de código/teste (`1666` módulos transformados em `609ms`). |
+| **Testes apenas escritos/atualizados — NÃO executados por ausência de runtime** | `tests/deno/edge_functions_real_deno.test.ts` | **NÃO EXECUTADO NO RUNTIME DENO** | Atualizado com cobertura `web_consumer`, porém `which deno` retornou `DENO_NOT_INSTALLED` no container. As funções Edge compartilhadas (`_shared/security.ts`, `admin-gateway/index.ts`, `essential-notifications-dispatch/index.ts`) foram executadas via Vitest em `test:stage2b` e `test:stage2`, mas o comando `deno test` real **ainda precisa rodar em host/CI com Deno**. |
+| **CI independente (GitHub Actions)** | Workflows remotos no GitHub | **NÃO CONFIRMADO / NÃO EXECUTADO POR ESTE SANDBOX** | Este sandbox não executa nem consulta GitHub Actions; nenhuma execução de CI independente é declarada neste relatório. |
 
----
+### 4.2 Tabela Consolidada de Resultados Declarados pelo Ambiente Isolado
 
-## 4. Matriz de Ameaças e Controles Implementados
-
-| Ameaça / Vetor | Controle no Bloco B2 | Evidência em Teste |
-|---|---|---|
-| **Pass-the-Hash / Injeção de `p_invite_code_hash`** | Servidor deriva `serverProof` via HMAC-SHA256 com `ARKA_INVITE_HMAC_PEPPER`; payloads com `p_invite_code_hash`/`serverProof` retornam `400`. | `02-capabilities-parity-and-isolation.test.ts` (Teste 3) |
-| **Replay / Duplo uso do estado de login/QR** | Envelope `ark_invite_ctx` AES-256-GCM inclui `nonce` único consumido atomicamente em `InviteStateNonceStore`; 2ª tentativa retorna `409`. | `02-capabilities-parity-and-isolation.test.ts` (Teste 3) |
-| **Troca de igreja entre cookie e aceite (`cross-church swap`)** | Verificação estrita `envelope.churchId === body.churchId`; divergência retorna `403 INVITE_CONTEXT_CHURCH_MISMATCH`. | `02-capabilities-parity-and-isolation.test.ts` (Teste 3) |
-| **Roubo/troca de cookie entre usuários (`boundSub`)** | Quando `boundSub` presente no envelope, divergência com `claims.sub` retorna `403 INVITE_CONTEXT_ACCOUNT_MISMATCH`. | `02-capabilities-parity-and-isolation.test.ts` (Teste 3) |
-| **CSRF em aceite/gestão Web** | Checagem estrita `Origin` vs `Host` em mutações `/api/invites/accept` e `/api/churches/*` (`403 CSRF_ORIGIN_MISMATCH`). | `02-capabilities-parity-and-isolation.test.ts` (Teste 3) |
-| **Vazamento em logs, `Referer`, cache ou JSON** | `FORBIDDEN_AUDIT_KEY_PATTERN` + `redactInviteSecrets`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, cookie `HttpOnly` nunca refletido em body. | `02-capabilities-parity-and-isolation.test.ts` (Teste 3) |
-| **Escalonamento por canal (`mobile` / `web_consumer`) ou query (`?role=admin`)** | `403` em `/api/admin/*`, `/api/auth/session`, `/api/auth/mfa/*`, `/api/sovereign/*`, `/api/financial/*`, Edge admin/sovereign/dispatch; query params ignorados; `14 elos` + `ADR-002` obrigatórios. | `02-capabilities-parity-and-isolation.test.ts` (Testes 2, 3, 5) |
-| **Uso após revogação de vínculo (`ADR-002`)** | Mesmo JWT válido e não expirado (`mobile` e `web_consumer`) falha com `403` na requisição imediatamente posterior à revogação. | `02-capabilities-parity-and-isolation.test.ts` (Teste 5) |
-| **Segredos ausentes/fracos/idênticos em produção** | Bloqueio `503` antes de processar qualquer convite ou derivação HMAC/GCM. | `02-capabilities-parity-and-isolation.test.ts` (Teste 1) |
-
----
-
-## 5. Resultados Reais da Bateria de Testes e Build
-
-Execução realizada no ambiente isolado em `2026-12-08T14:01:06Z` – `14:03:02Z` (`2026-12-08T06:01:04-08:00` – `06:03:02-08:00`) após a última edição de código/teste:
-
-| # | Comando / Verificação | Arquivos | Aprovados | Falhos | Ignorados | Duração | Status |
+| # | Comando executado no sandbox | Arquivos | Aprovados | Falhos | Ignorados | Duração | Status |
 |---|---|---|---|---|---|---|---|
-| 1 | `npm run test:stage2b` | 2 | **13** | **0** | **0** | `9.03s` | **APROVADO** |
-| 2 | `npm run test:stage1` | 7 | **35** | **0** | **0** | `29.02s` | **APROVADO** |
-| 3 | `npm run test:stage2` | 3 | **12** | **0** | **0** | `15.45s` | **APROVADO** |
-| 4 | `npm run test:all` | 12 | **60** | **0** | **0** | `52.02s` | **APROVADO** |
+| 1 | `npm run test:stage2b` | 2 | **13** | **0** | **0** | `8.56s` | **APROVADO** |
+| 2 | `npm run test:stage1` | 7 | **35** | **0** | **0** | `29.66s` | **APROVADO** |
+| 3 | `npm run test:stage2` | 3 | **12** | **0** | **0** | `14.32s` | **APROVADO** |
+| 4 | `npm run test:all` | 12 | **60** | **0** | **0** | `52.15s` | **APROVADO** |
 | 5 | `npm run lint` (`tsc --noEmit`) | — | — | **0 erros** | — | — | **APROVADO** |
-| 6 | `compile_applet` (`vite build`) | — | — | **0 erros** | — | — | **APROVADO** |
+| 6 | `npm run build` (`vite build`) | — | — | **0 erros** | — | `609ms` | **APROVADO** |
+| 7 | `which deno` | — | — | — | — | — | `DENO_NOT_INSTALLED` |
 
-### Detalhamento da suíte `stage2b`
-- `tests/stage2b/01-sql-projection-invites-and-reentry.test.ts` — **8/8 aprovados** (`PGlite` real com roles `anon` e `authenticated`).
-- `tests/stage2b/02-capabilities-parity-and-isolation.test.ts` — **5/5 aprovados**:
-  1. Fail-closed `503` para `ARKA_INVITE_HMAC_PEPPER` e `ARKA_AUTH_STATE_SECRET` ausentes, curtos, placeholders ou iguais;
-  2. Paridade `D2B-03/D2B-05` (`mobile` e `web_consumer` gerenciam a própria igreja com `14 elos`; `403` sem permissão, com `x-church-context` divergente ou em outra igreja; `403` em `/api/admin/*`, `/api/auth/session`, `/api/auth/mfa/*`, `/api/sovereign/*`, `/api/financial/*`, Edge `admin-gateway` e `essential-notifications-dispatch`; `ADR-004` sem contadores públicos);
-  3. Fluxo criptográfico completo de convite (`activate`, `resolve`, cookie `HttpOnly` AES-GCM, `accept`, anti-replay `409`, `boundSub`, cross-church `403`, expiração, CSRF `Origin`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, rejeição de `p_invite_code_hash` cliente, matriz `D2B-08`, `pause`/`resume`/`rotate`/`revoke` e `sanitizeAuditMetadata`);
-  4. Rate limiting `429 Retry-After` em `invite_resolve` (30/min), `invite_accept` (10/min), `invite_manage` (20/min) e `church_management_mutations` (60/min);
-  5. Bloqueio HTTP `accepting_memberships = false` (`not_accepting_memberships`) e revogação imediata `ADR-002` bloqueando `mobile` e `web_consumer` na requisição seguinte (`201` → `403`).
+### 4.3 Logs Brutos Registrados no Ambiente Isolado (`2026-12-08T14:10:58Z–14:12:48Z`)
+
+```text
+=== 1. npm run test:stage2b ===
+> react-example@0.0.0 test:stage2b
+> vitest run tests/stage2b/
+ RUN  v5.1.2 /app/applet
+ ✓ tests/stage2b/01-sql-projection-invites-and-reentry.test.ts (8 tests) 7303ms
+ ✓ tests/stage2b/02-capabilities-parity-and-isolation.test.ts (5 tests) 8066ms
+   ✓ Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isolamento Soberano (403) e Criptografia de Convites QR (5)
+     ✓ enforces D2B-03/D2B-05 parity (mobile & web_consumer manage own church, 403 without 14 links/context/wrong church, 403 on sovereign/admin/financial + Edge) 403ms
+     ✓ enforces B2 rate limiting (429 Retry-After) on invite_resolve, invite_accept, invite_manage & church_management_mutations 436ms
+ Test Files  2 passed (2)
+      Tests  13 passed (13)
+   Start at  14:10:58
+   Duration  8.56s (tests 99%, import 1%)
+
+=== 2. npm run test:stage1 ===
+> react-example@0.0.0 test:stage1
+> vitest run tests/stage1/
+ RUN  v5.1.2 /app/applet
+ ✓ tests/stage1/06-data-protection-audit-and-d04.test.ts (5 tests) 11709ms
+ ✓ tests/stage1/04-moderation-and-artist-integrity.test.ts (4 tests) 11984ms
+ ✓ tests/stage1/02-church-isolation-and-realtime-revocation.test.ts (2 tests) 12301ms
+ ✓ tests/stage1/07-negative-scope-verification.test.ts (3 tests) 11673ms
+ ✓ tests/stage1/05-mobile-admin-separation-and-google-obs38.test.ts (7 tests) 12106ms
+ ✓ tests/stage1/03-mandatory-membership-for-prayer.test.ts (7 tests) 12404ms
+ ✓ tests/stage1/01-canonical-14-links.test.ts (7 tests) 3426ms
+ Test Files  7 passed (7)
+      Tests  35 passed (35)
+   Start at  14:11:08
+   Duration  29.66s (tests 99%, import 1%)
+
+=== 3. npm run test:stage2 ===
+> react-example@0.0.0 test:stage2
+> vitest run tests/stage2/
+ RUN  v5.1.2 /app/applet
+ ✓ tests/stage2/02-church-admin-14links-rls-and-revocation.test.ts (4 tests) 11178ms
+ ✓ tests/stage2/03-sovereign-panel-adr003-adr004-obs10.test.ts (3 tests) 11393ms
+ ✓ tests/stage2/01-auth-2fa-and-capability.test.ts (5 tests) 13583ms
+   ✓ Stage 2 — 01 Auth, RFC 6238 2FA, Capability Isolation, Rate Limit 2B & Next.js Middleware (5)
+     ✓ requires first-run isolated claim, hashes credentials via scrypt, and prevents double claim 403ms
+     ✓ enrolls and verifies RFC 6238 TOTP (aal1 -> aal2), blocks code replay, and protects sovereign routes 300ms
+     ✓ enforces Rate Limit Fase 2B (60 req/min -> 429 Retry-After), negative scope 404, and Next.js middleware/route handlers 2281ms
+ Test Files  3 passed (3)
+      Tests  12 passed (12)
+   Start at  14:11:38
+   Duration  14.32s (tests 99%, import 1%)
+
+=== 4. npm run test:all ===
+> react-example@0.0.0 test:all
+> vitest run tests/stage1/ tests/stage2/ tests/stage2b/
+ RUN  v5.1.2 /app/applet
+ ✓ tests/stage1/02-church-isolation-and-realtime-revocation.test.ts (2 tests) 10770ms
+ ✓ tests/stage1/03-mandatory-membership-for-prayer.test.ts (7 tests) 11063ms
+ ✓ tests/stage2/01-auth-2fa-and-capability.test.ts (5 tests) 21603ms
+ ✓ tests/stage1/04-moderation-and-artist-integrity.test.ts (4 tests) 10293ms
+ ✓ tests/stage1/05-mobile-admin-separation-and-google-obs38.test.ts (7 tests) 10904ms
+ ✓ tests/stage1/06-data-protection-audit-and-d04.test.ts (5 tests) 10815ms
+ ✓ tests/stage1/07-negative-scope-verification.test.ts (3 tests) 10604ms
+ ✓ tests/stage2/03-sovereign-panel-adr003-adr004-obs10.test.ts (3 tests) 11306ms
+ ✓ tests/stage2/02-church-admin-14links-rls-and-revocation.test.ts (4 tests) 12285ms
+ ✓ tests/stage2b/01-sql-projection-invites-and-reentry.test.ts (8 tests) 11817ms
+ ✓ tests/stage2b/02-capabilities-parity-and-isolation.test.ts (5 tests) 13807ms
+ ✓ tests/stage1/01-canonical-14-links.test.ts (7 tests) 3683ms
+ Test Files  12 passed (12)
+      Tests  60 passed (60)
+   Start at  14:11:53
+   Duration  52.15s (tests 99%, import 1%)
+
+=== 5. npm run lint ===
+> react-example@0.0.0 lint
+> tsc --noEmit
+(exit code 0)
+
+=== 6. npm run build (vite build) ===
+> react-example@0.0.0 build
+> vite build
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 1666 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   1.34 kB │ gzip:   0.62 kB
+dist/assets/index-BxCVaekK.css   28.72 kB │ gzip:   5.74 kB
+dist/assets/index-vPksmwZJ.js   540.66 kB │ gzip: 151.29 kB
+✓ built in 609ms
+
+=== 7. which deno ===
+DENO_NOT_INSTALLED
+```
 
 ---
 
-## 6. Limitações do Ambiente, Riscos Residuais e Pré-Requisitos para Produção / Bloco B3
+## 5. Esclarecimento Documental sobre Git, Sincronização e Repositório Oficial
 
-1. **Runtime `deno` ausente no sandbox:** A verificação `which deno` confirmou `DENO_NOT_INSTALLED` neste container. Por esse motivo, `tests/deno/edge_functions_real_deno.test.ts` foi atualizado com os cenários `web_consumer` e verificado em tipagem, mas o binário `deno test` **não foi executado localmente** — os mesmos handlers Web-Standard compartilhados (`supabase/functions/_shared/security.ts`, `admin-gateway/index.ts` e `essential-notifications-dispatch/index.ts`) foram executados diretamente via Vitest na suíte `stage2b` (`13/13`) e `stage2` (`12/12`). Recomenda-se rodar `deno test` no ambiente CI/host antes do deploy Edge.
-2. **Publicação Git / GitHub:** O ambiente isolado `/app/applet` não possui diretório `.git` nem credenciais/CLI `gh`, não sendo possível criar commits ou enviar `push` direto ao repositório `claudiorobertomelo08-blip/arca-ex` a partir deste sandbox. Os arquivos permanecem prontos no workspace para sincronização/commit pelo operador.
-3. **Armazenamento de `InviteStateNonceStore` em múltiplas réplicas:** Em desenvolvimento e single-instance Node/Edge, `InviteStateNonceStore` opera em memória com limpeza por TTL. Antes de escalar produção com múltiplas instâncias paralelas de API sem afinidade de sessão, migrar o registro de `nonce` consumido para backend compartilhado (Redis/PostgreSQL) mantendo o mesmo contrato `consume(nonce, expMs)`.
-4. **Checklist obrigatório pré-produção (GoTrue & Variáveis):**
-   - Configurar `ARKA_INVITE_HMAC_PEPPER` (`>= 32` bytes aleatórios) e `ARKA_AUTH_STATE_SECRET` (`>= 32` bytes aleatórios, distinto do pepper) apenas no servidor/Edge Secrets;
-   - Configurar Custom Access Token Hook no Supabase GoTrue emitindo `app_metadata.capability` (`mobile` / `web_consumer` / `web_admin`) e `aud` correspondente (`arka_mobile` / `arka_web_consumer` / `arka_web_admin`);
-   - Servir exclusivamente sob HTTPS para ativação automática da flag `; Secure` no cookie `ark_invite_ctx`.
-5. **Próximo passo condicionado:** Aguardar auditoria independente desta entrega B2 e autorização expressa do fundador antes de iniciar o **Bloco B3** (`apps/web-public`, SSR público e SEO).
+Para evitar qualquer contradição entre a capacidade técnica do sandbox e o histórico real de commits do repositório `claudiorobertomelo08-blip/arca-ex`:
+
+1. **Impossibilidade técnica direta dentro do sandbox:** `git status` executado em `/app/applet` retorna `fatal: not a git repository (or any of the parent directories): .git`, e não há CLI `gh` nem credenciais Git instaladas neste container. Portanto, `git commit` e `git push` **nunca** são executados diretamente de dentro do sandbox.
+2. **Sincronização posterior externa:** o ambiente de hospedagem/operador sincroniza externamente os arquivos do workspace `/app/applet` para o repositório oficial no GitHub após cada rodada (como ocorreu na publicação dos commits anteriores no GitHub, inclusive o commit auditado `b317c8a852f37947ca42365aca574029a434da85`).
+3. **Estado no momento da geração deste relatório:** todas as correções de código, testes e documentação descritas nesta entrega pós-auditoria foram gravadas no workspace local do sandbox e **aguardam sincronização/commit externo** no repositório `claudiorobertomelo08-blip/arca-ex` (este documento **não** reivindica nem antecipa hash de commit de saída antes da publicação efetiva no GitHub).
+
+---
+
+## 6. Checklist de Preservação das Decisões e Regressão
+
+| Requisito / Decisão | Evidência Verificada após as Correções |
+|---|---|
+| `D2B-01..D2B-09` & `ADR-001 Rev.1` & `ADR-002 Rev.1` | 100% preservados nas migrations B1 (`001100..001300`) e nos testes `stage2b` (`13/13`). |
+| Paridade `mobile` × `web_consumer` (`D2B-03`/`D2B-05`) | Testada ponta a ponta em `/api/churches/:churchId/*` + Edge `admin-gateway` exigindo `14 elos`, conta ativa, vínculo ativo e `x-church-context`. |
+| Isolamento soberano `web_admin` (`403`) | `mobile` e `web_consumer` bloqueados com `403` em `/api/admin/*`, `/api/auth/session`, `/api/auth/mfa/*`, `/api/sovereign/*`, `/api/financial/*`, Edge admin/sovereign/dispatch. |
+| Igreja `verified` + `accepting_memberships` | Igrejas `pending`/`rejected` bloqueadas para convite QR (`403`); `accepting_memberships=false` bloqueia `resolve` e `accept` via HTTP sem alterar vínculos ativos. |
+| Confirmação expressa + vínculo básico sem cargos | `expressConfirmed === true` obrigatório; `?role=admin&skipConfirm=1` ignorados; `membership_role_assignments` com `0` linhas criadas pelo convite. |
+| Matriz `D2B-08` + Pausa/Reativação/Rotação/Revogação (`D2B-09`) | Validada por RPC (`01-...`) e por HTTP (`02-...`: `active`, `blocked`, `removed_by_church`, `rejected`, `pending`, `ended_by_user`, pause/resume/rotate/revoke). |
+| Privacidade de igrejas `pending` | Presença excluída de listagens/sitemap; apenas resolução individual por slug com projeção mínima e zero conteúdos (`01-...`). |
+| Segurança do fluxo de convite (`#c=` + `POST`) | Fragmento `#c=` ausente na requisição HTTP inicial, removido via `history.replaceState`, `GET /api/invites/resolve` bloqueado (`405`), query `?c=` bloqueada (`400`), HMAC/AES-GCM/`HttpOnly`/anti-replay intactos, mobile por `POST` JSON sem `GET`. |
+| Regressão das Etapas 1 e 2 | `test:stage1` (`35/35`) e `test:stage2` (`12/12`) 100% aprovados; zero alterações retroativas nas migrations `000100..001000`. |
+
+---
+
+## 7. Riscos Residuais e Próximos Passos Autorizados
+
+1. **Riscos residuais registrados:** (a) `InviteStateNonceStore` em memória local limitado a instância única (exige backend atômico compartilhado em produção multi-réplica); (b) `tests/deno/edge_functions_real_deno.test.ts` ainda pendente de execução no runtime `deno` real em CI/host; (c) necessidade de configurar `ARKA_INVITE_HMAC_PEPPER`, `ARKA_AUTH_STATE_SECRET`, HTTPS (`Secure` no cookie) e Custom Access Token Hook GoTrue antes de produção.
+2. **Próximo passo:** Encerrar esta rodada no **Bloco B2** e aguardar nova auditoria independente do ChatGPT e autorização expressa do fundador antes de iniciar o **Bloco B3**.

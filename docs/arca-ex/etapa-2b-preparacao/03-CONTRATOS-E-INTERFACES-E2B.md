@@ -54,7 +54,7 @@ Sem modificar os arquivos `000700` e `000800`, a migração aditiva da Etapa 2B 
   - `REVOKE ALL ON public.church_invites FROM PUBLIC, anon, authenticated;`
   - Leitura direta restrita a gestores autorizados da própria igreja via `authorize_14_links('church_admin', church_id, NULL, NULL, 'churches', 'manage_church', 'read', 'institutional_admin', 'church', 'church')` (retornando apenas metadados de estado, `id` e `token_prefix`, **nunca** o segredo).
   - Mutações **exclusivas via RPCs `SECURITY DEFINER`** (nunca `INSERT`/`UPDATE` direto aberto a `anon`).
-  - Resolução anônima/pública de um convite na URL `/i/[churchId]?c=[inviteCode]` ocorre após cálculo do hash no servidor e comparação segura via RPC `SECURITY DEFINER` dedicada (`resolve_public_church_invite`), sem expor lista de códigos nem retornar segredos em respostas ou erros.
+  - Resolução anônima/pública de um convite aberto via fragmento `/i/[churchId]#c=[inviteCode]` *(refinamento de segurança pós-auditoria B2 substituindo o antigo `?c=` em query string)* ocorre com leitura do fragmento no cliente, remoção imediata via `history.replaceState`, envio no corpo JSON de `POST /api/invites/resolve` (`GET` rejeitado com `405`), cálculo do hash no servidor e comparação segura via RPC `SECURITY DEFINER` dedicada (`resolve_public_church_invite`), sem expor lista de códigos nem retornar segredos em respostas ou erros.
 
 ### 1.3 Extensão de Rastreabilidade em `public.church_memberships` (`DEP-03`)
 Colunas aditivas (`ALTER TABLE public.church_memberships ADD COLUMN IF NOT EXISTS ...`):
@@ -137,13 +137,13 @@ export interface PreservedOriginContext {
 ```
 
 **Regras obrigatórias de segurança do retorno:**
-1. O cliente nunca fornece uma URL livre `?redirectTo=https://...`; envia apenas identificadores (`origin=<slug_ou_uuid>`). O código de convite recebido inicialmente na rota `/i/<churchId>?c=...` é validado no servidor via hash em tempo constante e encapsulado em cookie `HttpOnly; SameSite=Lax; Path=/` (`Secure` em produção) autenticado/cifrado (`ARKA_AUTH_STATE_SECRET`), evitando propagar o segredo em URLs de redirecionamento de login/OAuth, logs ou cabeçalhos `Referer`.
+1. O cliente nunca fornece uma URL livre `?redirectTo=https://...`; envia apenas identificadores (`origin=<slug_ou_uuid>`). O código de convite transportado no fragmento `/i/<churchId>#c=...` *(evitando envio na requisição HTTP GET inicial)* é extraído no cliente, removido do endereço visível via `history.replaceState`, enviado no corpo JSON de `POST /api/invites/resolve`, validado no servidor via HMAC/hash em tempo constante e encapsulado em cookie `HttpOnly; SameSite=Lax; Path=/` (`Secure` em produção) autenticado/cifrado (`ARKA_AUTH_STATE_SECRET`), evitando propagar o segredo em URLs de redirecionamento de login/OAuth, logs de servidor ou cabeçalhos `Referer`.
 2. O servidor valida `origin` contra o banco antes de gravar o cookie e emite **`Referrer-Policy: no-referrer`** e **`Cache-Control: no-store`** nas rotas `/i/*`, `/convite/*`, `/entrar`, `/cadastro`, `/auth/callback` e `/api/invites/*`.
 3. No `/auth/callback` (e-mail confirmado ou Google OAuth):
    - Verifica sessão válida (`web_consumer`);
    - Revalida o contexto selado + estado atual da igreja e do convite no PostgreSQL;
    - **Nunca** cria vínculo automaticamente no callback;
-   - Se `flow === 'institutional_invite_qr'` e contexto válido → redireciona **apenas para caminho relativo interno** `/i/${churchId}?step=confirm` (consumindo o contexto do cookie `HttpOnly` selado e descartando-o após o aceite, sem vazar `?c=` em histórico/Referer);
+   - Se `flow === 'institutional_invite_qr'` e contexto válido → redireciona **apenas para caminho relativo interno** `/i/${churchId}?step=confirm` (consumindo o contexto do cookie `HttpOnly` selado e descartando-o após o aceite, sem vazar `#c=`/`?c=` em histórico/Referer);
    - Se `flow === 'seo_public'` → redireciona para `/igrejas/${currentSlug}`;
    - Se `origin` ausente, expirado ou de igreja removida/rejeitada → redireciona com segurança para `/`.
 
@@ -156,7 +156,7 @@ export interface PreservedOriginContext {
 | Rota | Método / Tipo | Regra de Dados, Cabeçalhos & Cache | Status / SEO |
 |---|---|---|---|
 | `/igrejas/[slug]` | Page SSR (`Server Component`) | Consulta `public_churches_directory_view` + `church_contents` (`is_published=true`) via `ROLE anon`; `0` scripts externos/analytics de terceiros | `200` + `index, follow` se `verified`; `200` + banner + `noindex, nofollow` se `pending`; `404` + `noindex` se `rejected`/`deleted` |
-| `/i/[churchId]` | Page SSR + Client Confirm | Valida UUID; calcula hash e chama `resolve_public_church_invite` em tempo constante; exibe convite ou bloqueio neutro conforme `D2B-07`/`08`/`09`; **`0` scripts externos/analytics** | `noindex, nofollow` · **`Referrer-Policy: no-referrer`** · **`Cache-Control: no-store`** |
+| `/i/[churchId]` | Page SSR + Client Confirm | Valida UUID; cliente lê `#c=` do fragmento, limpa com `history.replaceState` e envia em `POST /api/invites/resolve` (corpo JSON); servidor calcula HMAC e chama `resolve_public_church_invite` em tempo constante; exibe convite ou bloqueio neutro conforme `D2B-07`/`08`/`09`; **`0` scripts externos/analytics** | `noindex, nofollow` · **`Referrer-Policy: no-referrer`** · **`Cache-Control: no-store`** |
 | `/convite/[inviteRef]` | Page/Redirect SSR | Resolve `inviteRef` ativo por hash no banco e encaminha internamente com contexto protegido sem vazar código em logs/`Referer` | `noindex, nofollow` · **`Referrer-Policy: no-referrer`** · **`Cache-Control: no-store`** |
 | `/entrar`, `/cadastro`, `/auth/callback` | Páginas Auth + Callback | Preservação segura via cookie `HttpOnly` (`ark_origin_ctx`); `0` scripts de terceiros/analytics | `noindex, nofollow` · **`Referrer-Policy: no-referrer`** · **`Cache-Control: no-store`** |
 | `/sitemap.xml` | Route (`sitemap.ts`) | Lê exclusivamente `public_churches_sitemap_view` (`verified AND deleted_at IS NULL`) | `200 application/xml` |

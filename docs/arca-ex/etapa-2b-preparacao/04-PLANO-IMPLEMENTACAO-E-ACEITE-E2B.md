@@ -88,10 +88,10 @@
 - **Dependências resolvidas:** `DEP-12`, consolidação ponta a ponta de `DEP-03`/`DEP-04`.
 - **Escopo de implementação:**
   - Instalar `qrcode` (+ `@types/qrcode`) em `package.json` (única dependência nova necessária);
-  - Implementar `src/server/stage2b/qrGenerator.ts` (SVG vetorial + PNG `1024×1024 px` determinísticos locais gerados com token CSRNG ≥ 128–192 bits, endereço imutável `https://<dominio>/i/<church_uuid>?c=<invite_code>`, persistindo apenas `invite_code_hash`);
-  - Implementar página `/i/[churchId]` (e `/convite/[inviteRef]`) com `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, zero analytics/scripts externos, comparação segura em tempo constante, estados neutros, confirmação expressa explícita (`Fluxo 6A`), chamada a `accept_church_invite`, fallback manual (`Fluxo 6B` via `/igrejas/[slug]`), e painel de gestão de QR/convites (pausa/reativação/rotação/revogação/download/compartilhamento) acessível ao gestor autorizado quando `verified` (`D2B-07`, `D2B-09`) no PWA (`web_consumer`), no Expo (`mobile`) e em `apps/admin-web/src/app/igreja` (`web_admin`).
+  - Implementar `src/server/stage2b/qrGenerator.ts` (SVG vetorial + PNG `1024×1024 px` determinísticos locais gerados com token CSRNG ≥ 128–192 bits, endereço imutável `https://<dominio>/i/<church_uuid>#c=<invite_code>`, persistindo apenas `invite_code_hash`);
+  - Implementar página `/i/[churchId]` (e `/convite/[inviteRef]`) com `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, zero analytics/scripts externos, leitura cliente do fragmento `#c=` + remoção imediata com `history.replaceState`, envio via `POST /api/invites/resolve`, comparação segura em tempo constante, estados neutros, confirmação expressa explícita (`Fluxo 6A`), chamada a `accept_church_invite`, fallback manual (`Fluxo 6B` via `/igrejas/[slug]`), e painel de gestão de QR/convites (pausa/reativação/rotação/revogação/download/compartilhamento) acessível ao gestor autorizado quando `verified` (`D2B-07`, `D2B-09`) no PWA (`web_consumer`), no Expo (`mobile`) e em `apps/admin-web/src/app/igreja` (`web_admin`).
 - **Testes obrigatórios (`tests/stage2b/05-qr-invite-e2e-and-security.test.ts`):**
-  - Alterar `churches.slug` mantém QR `/i/<church_uuid>?c=...` válido (`D2B-04`);
+  - Alterar `churches.slug` mantém QR `/i/<church_uuid>#c=...` válido (`D2B-04`);
   - Fechar tela sem confirmar cria `0` vínculos;
   - Manipulação de query (`?role=admin`, `?skipConfirm=1`) não concede cargos nem burla confirmação;
   - `SVG` e `PNG 1024×1024` gerados localmente para igreja `verified` após confirmação do gestor; `403` para igreja `pending` ou usuário sem permissão `14 elos`;
