@@ -30,7 +30,9 @@ describe('Teste 7 — Verificação Negativa de Escopo da Etapa 1 (Enums, Manife
   let db: LocalSupabaseDb;
 
   beforeAll(async () => {
-    db = await createStage1TestDb();
+    // Stage 1-2 baseline ends at 20261206001000 (20 tables).
+    // Additive Stage 2B (20261206001100+) is verified in tests/stage2b/ while Stage 1 tests 01..06 still run with 001100 applied.
+    db = await createStage1TestDb({ maxMigrationPrefix: '20261206001000' });
   });
 
   afterAll(async () => {

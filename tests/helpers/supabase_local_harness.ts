@@ -81,20 +81,25 @@ const LOCAL_AUTH_BOOTSTRAP_SQL = `
   $$;
 `;
 
-export function listOrderedMigrationFiles(): string[] {
+export function listOrderedMigrationFiles(maxMigrationPrefix?: string): string[] {
   const dir = path.resolve(process.cwd(), 'supabase/migrations');
   return fs
     .readdirSync(dir)
     .filter((f) => f.endsWith('.sql'))
+    .filter((f) => !maxMigrationPrefix || f.slice(0, maxMigrationPrefix.length) <= maxMigrationPrefix)
     .sort()
     .map((f) => path.join(dir, f));
 }
 
-export async function createStage1TestDb(): Promise<LocalSupabaseDb> {
+export interface CreateLocalDbOptions {
+  maxMigrationPrefix?: string;
+}
+
+export async function createStage1TestDb(options?: CreateLocalDbOptions): Promise<LocalSupabaseDb> {
   const pg = new PGlite();
   await pg.exec(LOCAL_AUTH_BOOTSTRAP_SQL);
 
-  for (const file of listOrderedMigrationFiles()) {
+  for (const file of listOrderedMigrationFiles(options?.maxMigrationPrefix)) {
     const sql = fs.readFileSync(file, 'utf8');
     await pg.exec(sql);
   }
