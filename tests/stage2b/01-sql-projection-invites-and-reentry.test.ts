@@ -102,6 +102,18 @@ describe('Etapa 2B — Bloco B1: Projeção Pública D2B-02, Slugs, Convites Has
 
     await db.asService(async (q) => {
       await q(`UPDATE public.churches SET deleted_at = now() WHERE id = $1`, [churchDeletedId]);
+      await q(
+        `UPDATE public.churches
+         SET bio = 'Bio interna pendente que não deve aparecer publicamente',
+             denomination = 'Denominação Oculta',
+             address_line = 'Rua Pendente, 999',
+             logo_url = 'https://cdn.example.org/pending-logo.png',
+             service_schedules = '[{"day":"Domingo","time":"19:00"}]'::jsonb,
+             public_contacts = '{"email":"pendente@example.org"}'::jsonb,
+             official_links = '{"site":"https://pendente.example.org"}'::jsonb
+         WHERE id = $1`,
+        [churchPendingId],
+      );
 
       for (const [cId, title] of [
         [churchVerifiedAId, 'Aviso Público A'],
@@ -148,7 +160,7 @@ describe('Etapa 2B — Bloco B1: Projeção Pública D2B-02, Slugs, Convites Has
     expect(colList.filter((c) => /qr_code/i.test(c))).toEqual([]);
   });
 
-  it('1 (D2B-02). Excludes pending/rejected/deleted from directory/sitemap/anon table scans; allows single exact slug resolution only', async () => {
+  it('1 (D2B-02). Excludes pending/rejected/deleted from directory/sitemap/anon table scans; allows single exact slug resolution with minimal data only for pending', async () => {
     // 1. public_churches_directory_view contains EXCLUSIVELY verified & non-deleted churches
     const dirRows = await db.asAnon((q) =>
       q<{ id: string; slug: string; verification_status: string }>(
@@ -230,7 +242,7 @@ describe('Etapa 2B — Bloco B1: Projeção Pública D2B-02, Slugs, Convites Has
     );
     expect(sovereignPendingRows.map((r) => r.id)).toEqual([churchPendingId]);
 
-    // 5. Direct single-slug resolution RPC: works for exact verified and exact pending slugs, blocks wildcards/rejected/deleted
+    // 5. Verified church via single-slug RPC preserves safe public page & published contents (no drafts)
     const resolvedVerified = await db.asAnon((q) =>
       q<{
         res: {
@@ -243,6 +255,7 @@ describe('Etapa 2B — Bloco B1: Projeção Pública D2B-02, Slugs, Convites Has
             inSitemap: boolean;
             inDirectory: boolean;
             verificationNotice: boolean;
+            verificationNoticeMessage: string | null;
           };
         };
       }>(`SELECT public.resolve_public_church_by_slug('igreja-verificada-a') AS res`),
@@ -257,47 +270,73 @@ describe('Etapa 2B — Bloco B1: Projeção Pública D2B-02, Slugs, Convites Has
       inSitemap: true,
       inDirectory: true,
       verificationNotice: false,
+      verificationNoticeMessage: null,
     });
     expect(resolvedVerified[0].res.contents.map((c) => c.title)).toEqual(['Aviso Público A']);
+    expect(JSON.stringify(resolvedVerified[0].res)).not.toContain('Rascunho Interno A');
 
+    // 6. Pending church via single-slug RPC:
+    //    - Resolves exact slug ONLY
+    //    - Returns institutional verification notice & noindex, nofollow
+    //    - Returns ZERO church_contents (published or unpublished)
+    //    - Returns ONLY minimal identification ({ name, slug, verificationStatus })
     const resolvedPending = await db.asAnon((q) =>
       q<{
         res: {
           found: boolean;
           church: Record<string, unknown>;
-          contents: Array<{ title: string }>;
+          contents: Array<Record<string, unknown>>;
           seo: {
             indexable: boolean;
             robots: string;
             inSitemap: boolean;
             inDirectory: boolean;
             verificationNotice: boolean;
+            verificationNoticeMessage: string | null;
           };
         };
       }>(`SELECT public.resolve_public_church_by_slug('igreja-pendente-b1') AS res`),
     );
     expect(resolvedPending[0].res.found).toBe(true);
-    expect(resolvedPending[0].res.church.id).toBe(churchPendingId);
-    expect(resolvedPending[0].res.church.verificationStatus).toBe('pending');
-    expect(resolvedPending[0].res.seo).toEqual({
-      indexable: false,
-      robots: 'noindex, nofollow',
-      inSitemap: false,
-      inDirectory: false,
-      verificationNotice: true,
+    expect(resolvedPending[0].res.church).toEqual({
+      slug: 'igreja-pendente-b1',
+      name: 'Igreja Pendente B1',
+      verificationStatus: 'pending',
     });
-    expect(resolvedPending[0].res.contents.map((c) => c.title)).toEqual(['Aviso Pendente B1']);
+    expect(Object.keys(resolvedPending[0].res.church).sort()).toEqual([
+      'name',
+      'slug',
+      'verificationStatus',
+    ]);
+    expect(resolvedPending[0].res.seo.indexable).toBe(false);
+    expect(resolvedPending[0].res.seo.robots).toBe('noindex, nofollow');
+    expect(resolvedPending[0].res.seo.inSitemap).toBe(false);
+    expect(resolvedPending[0].res.seo.inDirectory).toBe(false);
+    expect(resolvedPending[0].res.seo.verificationNotice).toBe(true);
+    expect(resolvedPending[0].res.seo.verificationNoticeMessage).toMatch(/verificação institucional/i);
+    expect(resolvedPending[0].res.contents).toEqual([]);
 
-    // Wildcard, rejected, deleted, and nonexistent slugs return found=false
+    const pendingSerialized = JSON.stringify(resolvedPending[0].res);
+    expect(pendingSerialized).not.toContain('Aviso Pendente B1');
+    expect(pendingSerialized).not.toContain('Rascunho Interno Pendente');
+    expect(pendingSerialized).not.toContain('Bio interna pendente');
+    expect(pendingSerialized).not.toContain('Denominação Oculta');
+    expect(pendingSerialized).not.toContain('Rua Pendente, 999');
+    expect(pendingSerialized).not.toContain('pending-logo.png');
+    expect(pendingSerialized).not.toContain('pendente@example.org');
+    expect(pendingSerialized).not.toContain(churchPendingId);
+
+    // 7. Wildcard, rejected, deleted, and nonexistent slugs return found=false and empty contents
     for (const blockedSlug of ['igreja-rejeitada-b1', 'igreja-deletada-b1', '%', 'igreja-%', 'igreja-*', 'nao-existe']) {
       const res = await db.asAnon((q) =>
-        q<{ res: { found: boolean; church: null } }>(
+        q<{ res: { found: boolean; church: null; contents: unknown[] } }>(
           `SELECT public.resolve_public_church_by_slug($1) AS res`,
           [blockedSlug],
         ),
       );
       expect(res[0].res.found).toBe(false);
       expect(res[0].res.church).toBeNull();
+      expect(res[0].res.contents).toEqual([]);
     }
   });
 
