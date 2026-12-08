@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --arka-paper: #fbf9f5;
+    --arka-paper-tinted: #f3efe6;
+    --arka-ink: #1c1917;
+    --arka-muted: #57534e;
+    --arka-accent: #1e3a8a;
+    --arka-bronze: #78350f;
+    --arka-hairline: #e5e0d5;
+  }
+
+  html {
+    background-color: var(--arka-paper);
+    color: var(--arka-ink);
+  }
+
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+      sans-serif;
+    background-color: var(--arka-paper);
+    color: var(--arka-ink);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-editorial {
+    font-family: Georgia, 'Times New Roman', Cambria, serif;
+    letter-spacing: -0.02em;
+  }
+}

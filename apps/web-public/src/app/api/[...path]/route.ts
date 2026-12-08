@@ -1,0 +1,57 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { SlidingWindowRateLimiter } from '../../../../../../supabase/functions/_shared/security.ts';
+import { getSharedStage2Db } from '../../../../../../src/server/stage2/db.ts';
+import { handleStage2bRequest } from '../../../../../../src/server/stage2b/router.ts';
+
+const sharedRateLimiter = new SlidingWindowRateLimiter();
+
+async function dispatch(req: NextRequest): Promise<Response> {
+  const lowerPath = req.nextUrl.pathname.toLowerCase();
+  if (
+    lowerPath === '/api/admin' ||
+    lowerPath.startsWith('/api/admin/') ||
+    lowerPath === '/api/sovereign' ||
+    lowerPath.startsWith('/api/sovereign/') ||
+    lowerPath === '/api/financial' ||
+    lowerPath.startsWith('/api/financial/')
+  ) {
+    return NextResponse.json(
+      {
+        error: 'SOVEREIGN_AND_ADMIN_BLOCKED_ON_PUBLIC_WEB',
+        message: 'Endpoints soberanos e administrativos são proibidos na aplicação pública.',
+      },
+      {
+        status: 403,
+        headers: {
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      },
+    );
+  }
+
+  const db = await getSharedStage2Db();
+  return handleStage2bRequest(req, { db, rateLimiter: sharedRateLimiter });
+}
+
+export async function GET(req: NextRequest) {
+  return dispatch(req);
+}
+
+export async function POST(req: NextRequest) {
+  return dispatch(req);
+}
+
+export async function PATCH(req: NextRequest) {
+  return dispatch(req);
+}
+
+export async function PUT(req: NextRequest) {
+  return dispatch(req);
+}
+
+export async function DELETE(req: NextRequest) {
+  return dispatch(req);
+}
