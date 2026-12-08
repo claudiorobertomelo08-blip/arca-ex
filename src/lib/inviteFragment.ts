@@ -3,6 +3,10 @@
 // Ensures the raw QR invite code lives strictly in the client-side URL fragment
 // so it is NEVER transmitted in the initial HTTP GET request, proxy access logs,
 // or Referer headers, and is immediately scrubbed via history.replaceState().
+//
+// STATUS IN BLOCO B2: Standalone helper verified in unit/API tests; NOT YET
+// wired to a live Web/PWA page because apps/web-public (Bloco B3) and route
+// /i/[churchId] (Bloco B5) have not been started under current B2 authorization.
 // ============================================================================
 
 export interface LocationLike {

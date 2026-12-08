@@ -1,6 +1,7 @@
-# Relatório de Entrega e Evidência Executável — Etapa 2B — Bloco B2 (Pós-Auditoria)
+# Relatório de Entrega e Evidência Executável — Etapa 2B — Bloco B2 (Pós-Auditoria & Verificação Web/PWA)
 
-**Escopo executado:** Exclusivamente **Bloco B2** (`Capability web_consumer`, paridade `mobile` × `web_consumer` sem privilégio por canal, isolamento soberano `403`, extração da gestão institucional compartilhada `/api/churches/:churchId/*`, camada criptográfica de convites QR e correções pós-auditoria do commit `b317c8a852f37947ca42365aca574029a434da85`).  
+**Escopo executado:** Exclusivamente **Bloco B2** (`Capability web_consumer`, paridade `mobile` × `web_consumer` sem privilégio por canal, isolamento soberano `403`, extração da gestão institucional compartilhada `/api/churches/:churchId/*`, camada criptográfica de convites QR, correções pós-auditoria de `b317c8a852f37947ca42365aca574029a434da85` e verificação de integração Web/PWA sobre o commit de referência `fd088abe97f87678229941bae01db6672adc5db7`).  
+**Estado real do fluxo Web/PWA no B2:** O Bloco B2 conclui a camada de backend, segurança criptográfica, APIs (`/api/invites/*`, `/api/churches/:churchId/*`), paridade de canal e o utilitário cliente isolado `src/lib/inviteFragment.ts`, **porém o fluxo completo de interface Web/PWA NÃO está integralmente concluído neste bloco** devido à **pendência explícita** da criação de `apps/web-public` (`Bloco B3`) e da página/componente `/i/[churchId]` (`Bloco B5`).  
 **Base de referência:** `04-PLANO-IMPLEMENTACAO-E-ACEITE-E2B.md` · `03-CONTRATOS-E-INTERFACES-E2B.md` · `05-FLUXO-HASH-CONVITE-E-HARDENING-B1.md` · `06-RELATORIO-VALIDACAO-FINAL-B1.md` · Decisões `D2B-01..D2B-09`, `ADR-001 Rev.1`, `ADR-002 Rev.1`, `ADR-003`, `ADR-004`.  
 **Limites de autorização:** **Bloco B3 NÃO iniciado**, **nenhum deploy realizado**, **nenhuma migration aplicada no Supabase remoto**, **nenhum segredo real configurado**, **nenhuma alteração em produção**, **nenhuma integração externa com credenciais reais**, e **nenhuma alteração retroativa** nas migrations `000100..001000` (Etapas 1 e 2) nem nas migrations do Bloco B1 (`001100..001300`).
 
@@ -16,7 +17,7 @@
 | Atualizado | `.env.example` | Chaves de ambiente `ARKA_WEB_CONSUMER_AUDIENCE="arka_web_consumer"`, `ARKA_INVITE_HMAC_PEPPER=""` e `ARKA_AUTH_STATE_SECRET=""` (placeholders vazios; zero segredos reais). |
 | Atualizado | `src/types/stage2.ts` | Correção de enum de vínculo `'left'` → `'ended_by_user'` alinhado ao PostgreSQL (`ADR-002`). |
 | Criado | `src/types/stage2b.ts` | Contratos tipados da Etapa 2B, incluindo `ResolveInviteRequestBody` e `AcceptInviteRequestBody` (POST JSON body). |
-| Criado *(pós-auditoria)* | `src/lib/inviteFragment.ts` | Utilitário puro Web-Standard (`extractInitialHttpPathFromJoinLink` e `extractAndScrubInviteFragment`) para leitura cliente do fragmento `#c=<rawCode>` e remoção imediata do endereço visível via `history.replaceState(...)`, evitando envio do código na requisição HTTP inicial. |
+| Criado *(pós-auditoria)* | `src/lib/inviteFragment.ts` | Utilitário puro Web-Standard (`extractInitialHttpPathFromJoinLink` e `extractAndScrubInviteFragment`) pronto e testado isoladamente, **ainda não conectado** a página/componente Web/PWA (pendência explícita B3/B5). |
 | Atualizado | `src/server/stage2/crypto.ts` | Adição de `webConsumerAudience` opcional em `getJwtValidationConfig()` sem quebrar Etapas 1 e 2. |
 | Atualizado | `src/server/stage2/db.ts` | Executor `asAnon` para resolução pública com `ROLE anon`. |
 | Criado + Atualizado *(pós-auditoria)* | `src/server/shared/churchManagementHandlers.ts` | Camada compartilhada `/api/churches/:churchId/*` (`14 elos` + `ADR-002` + `x-church-context`) e gestão de convites; corrigido para emitir `joinPath: "/i/{churchId}#c={rawCode}"` (fragmento `#c=`, exibido uma única vez em `activate`/`rotate` com `no-store` e `no-referrer`; nunca retornado em `GET /invites`). |
@@ -45,6 +46,25 @@ Na revisão do commit `b317c8a852f37947ca42365aca574029a434da85`, `joinPath` usa
    - Preserva integralmente `ARKA_INVITE_HMAC_PEPPER`, double-verifier PostgreSQL (`001200`), cookie `HttpOnly; SameSite=Lax; Path=/` (`Secure` em HTTPS/produção) cifrado com AES-256-GCM (`ARKA_AUTH_STATE_SECRET`), consumo único de `nonce`, expiração, proteção CSRF `Origin`, `expressConfirmed === true`, `Referrer-Policy: no-referrer` e `Cache-Control: no-store`.
 5. **Fluxo Mobile (`capability: 'mobile'`):** envia `{ churchId, inviteCode }` em `POST /api/invites/resolve` e `POST /api/invites/accept` no corpo JSON, sem depender de `GET`.
 6. **Sanitização de logs e auditoria:** `FORBIDDEN_AUDIT_KEY_PATTERN` e `redactInviteSecrets` bloqueiam e mascaram chaves sensíveis, hex-64 e URLs tanto com `?c=` quanto com `#c=`.
+
+### 2.3 Verificação da Integração Web/PWA (`/i/:churchId`) — Pendência Explícita de B3/B5
+
+A inspeção completa da árvore atual do repositório (`apps/`, `src/`, `server.ts`) confirmou objetivamente que:
+1. **Não existe interface pública Web/PWA nem rota `/i/:churchId` no código atual:**
+   - `apps/` contém exclusivamente `apps/admin-web/` (Painel Administrativo da Etapa 2); `apps/web-public/` **não existe** ainda (sua criação pertence ao **Bloco B3**, não autorizado nesta rodada).
+   - `src/App.tsx` e `src/components/stage2/*` (`AdminAuthGate`, `AdminShell`, `ChurchAdminPanel`, `SovereignAdminPanel`, `TotpChallengeModal`) pertencem exclusivamente à SPA administrativa da Etapa 2 (`web_admin`), não devendo abrigar rotas de consumidor público (`web_consumer`) nem contornar a separação `Estrutura 1A`.
+2. **Situação de `src/lib/inviteFragment.ts`:** o utilitário (`extractAndScrubInviteFragment` e `extractInitialHttpPathFromJoinLink`) está implementado e validado em teste unitário + contrato HTTP de API em `tests/stage2b/02-capabilities-parity-and-isolation.test.ts`, **mas ainda não possui conexão real com página ou componente Web/PWA em execução**.
+3. **Componentes/páginas exatos que precisam ser criados para concluir a integração na UI Web/PWA (escopo futuro autorizado em B3/B5):**
+   - **No Bloco B3 (`apps/web-public`):** fundação da aplicação pública separada (`apps/web-public/package.json`, `next.config.ts`, `src/middleware.ts`, `src/app/layout.tsx`, `src/app/api/[...path]/route.ts`).
+   - **No Bloco B5 (`apps/web-public` — rota `/i/[churchId]`):**
+     - `apps/web-public/src/app/i/[churchId]/page.tsx` (*Server Component* emitindo `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `noindex, nofollow` e zero scripts/analytics externos);
+     - `apps/web-public/src/components/invites/InviteResolverClient.tsx` *(Client Component conectado em `/i/[churchId]/page.tsx`)* responsável por:
+       1. Chamar `extractAndScrubInviteFragment(window.location, window.history)` na montagem para ler `#c=<rawCode>` e removê-lo imediatamente via `history.replaceState(null, '', '/i/' + churchId)`;
+       2. Enviar `{ churchId, inviteCode }` no corpo JSON de `POST /api/invites/resolve` (`credentials: 'include'`);
+       3. Tratar em tela todos os estados (`ok_valid`, `not_found`, `church_not_verified`, `not_accepting_memberships`, `invite_inactive_or_rotated` para convite expirado/pausado/rotacionado/revogado, além de `401`/`403`/`409`/`429` no aceite);
+       4. Exibir e exigir clique em confirmação expressa (`expressConfirmed: true`) antes de chamar `POST /api/invites/accept`;
+       5. Garantir zero escrita de código/prova HMAC em `localStorage`, `sessionStorage` ou `Cache Storage` (`sw.js`).
+4. **Classificação oficial:** esta integração de UI Web/PWA fica registrada como **pendência explícita pós-B2 (dependente de B3/B5)**; portanto, **o fluxo Web/PWA ponta a ponta na interface NÃO é declarado integralmente concluído no Bloco B2** — o Bloco B2 entrega integralmente apenas o backend/API, a segurança criptográfica, o modelo de capabilities/paridade e o helper isolado pronto para conexão futura.
 
 ---
 
@@ -179,8 +199,8 @@ DENO_NOT_INSTALLED
 Para evitar qualquer contradição entre a capacidade técnica do sandbox e o histórico real de commits do repositório `claudiorobertomelo08-blip/arca-ex`:
 
 1. **Impossibilidade técnica direta dentro do sandbox:** `git status` executado em `/app/applet` retorna `fatal: not a git repository (or any of the parent directories): .git`, e não há CLI `gh` nem credenciais Git instaladas neste container. Portanto, `git commit` e `git push` **nunca** são executados diretamente de dentro do sandbox.
-2. **Sincronização posterior externa:** o ambiente de hospedagem/operador sincroniza externamente os arquivos do workspace `/app/applet` para o repositório oficial no GitHub após cada rodada (como ocorreu na publicação dos commits anteriores no GitHub, inclusive o commit auditado `b317c8a852f37947ca42365aca574029a434da85`).
-3. **Estado no momento da geração deste relatório:** todas as correções de código, testes e documentação descritas nesta entrega pós-auditoria foram gravadas no workspace local do sandbox e **aguardam sincronização/commit externo** no repositório `claudiorobertomelo08-blip/arca-ex` (este documento **não** reivindica nem antecipa hash de commit de saída antes da publicação efetiva no GitHub).
+2. **Sincronização posterior externa:** o ambiente de hospedagem/operador sincroniza externamente os arquivos do workspace `/app/applet` para o repositório oficial no GitHub após cada rodada (como ocorreu na publicação dos commits anteriores no GitHub, inclusive `b317c8a852f37947ca42365aca574029a434da85` e o commit de referência `fd088abe97f87678229941bae01db6672adc5db7`).
+3. **Estado no momento da geração deste relatório:** todas as atualizações descritas nesta verificação final estão gravadas no workspace local do sandbox e **aguardam sincronização/commit externo** no repositório `claudiorobertomelo08-blip/arca-ex` (este documento **não** reivindica nem antecipa hash de commit de saída antes da publicação efetiva no GitHub).
 
 ---
 
@@ -195,12 +215,13 @@ Para evitar qualquer contradição entre a capacidade técnica do sandbox e o hi
 | Confirmação expressa + vínculo básico sem cargos | `expressConfirmed === true` obrigatório; `?role=admin&skipConfirm=1` ignorados; `membership_role_assignments` com `0` linhas criadas pelo convite. |
 | Matriz `D2B-08` + Pausa/Reativação/Rotação/Revogação (`D2B-09`) | Validada por RPC (`01-...`) e por HTTP (`02-...`: `active`, `blocked`, `removed_by_church`, `rejected`, `pending`, `ended_by_user`, pause/resume/rotate/revoke). |
 | Privacidade de igrejas `pending` | Presença excluída de listagens/sitemap; apenas resolução individual por slug com projeção mínima e zero conteúdos (`01-...`). |
-| Segurança do fluxo de convite (`#c=` + `POST`) | Fragmento `#c=` ausente na requisição HTTP inicial, removido via `history.replaceState`, `GET /api/invites/resolve` bloqueado (`405`), query `?c=` bloqueada (`400`), HMAC/AES-GCM/`HttpOnly`/anti-replay intactos, mobile por `POST` JSON sem `GET`. |
+| Segurança do fluxo de convite (`#c=` + `POST`) | Backend `POST /api/invites/resolve` (`405` em GET, `400` em query `?c=`) + `src/lib/inviteFragment.ts` (`#c=` + `history.replaceState`) testados em nível de API/unitário; **integração real em página Web/PWA `/i/[churchId]` classificada como pendência explícita para B3/B5**. |
 | Regressão das Etapas 1 e 2 | `test:stage1` (`35/35`) e `test:stage2` (`12/12`) 100% aprovados; zero alterações retroativas nas migrations `000100..001000`. |
 
 ---
 
 ## 7. Riscos Residuais e Próximos Passos Autorizados
 
-1. **Riscos residuais registrados:** (a) `InviteStateNonceStore` em memória local limitado a instância única (exige backend atômico compartilhado em produção multi-réplica); (b) `tests/deno/edge_functions_real_deno.test.ts` ainda pendente de execução no runtime `deno` real em CI/host; (c) necessidade de configurar `ARKA_INVITE_HMAC_PEPPER`, `ARKA_AUTH_STATE_SECRET`, HTTPS (`Secure` no cookie) e Custom Access Token Hook GoTrue antes de produção.
-2. **Próximo passo:** Encerrar esta rodada no **Bloco B2** e aguardar nova auditoria independente do ChatGPT e autorização expressa do fundador antes de iniciar o **Bloco B3**.
+1. **Pendência explícita de UI Web/PWA (escopo B3/B5):** `apps/web-public/src/app/i/[churchId]/page.tsx` e seu Client Component (`InviteResolverClient.tsx`) ainda não existem dentro do Bloco B2; `src/lib/inviteFragment.ts` está pronto e testado isoladamente, mas ainda **não conectado** a uma página pública real nem testado em integração de UI (logo, o fluxo Web/PWA ponta a ponta na interface não está concluído no B2).
+2. **Demais riscos residuais registrados:** (a) `InviteStateNonceStore` em memória local limitado a instância única (pré-requisito obrigatório de produção multi-instância: armazenamento atômico compartilhado via Redis/PostgreSQL); (b) `tests/deno/edge_functions_real_deno.test.ts` não executado neste sandbox por ausência do binário `deno` (`DENO_NOT_INSTALLED`); (c) configuração obrigatória de `ARKA_INVITE_HMAC_PEPPER`, `ARKA_AUTH_STATE_SECRET`, HTTPS (`Secure`) e Custom Access Token Hook GoTrue antes de produção.
+3. **Próximo passo:** Encerrar esta verificação do **Bloco B2** e aguardar nova auditoria independente do ChatGPT e decisão expressa do fundador antes de autorizar o **Bloco B3**.
