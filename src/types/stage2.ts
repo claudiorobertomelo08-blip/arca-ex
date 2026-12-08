@@ -74,7 +74,7 @@ export interface ChurchPermissions {
 export interface ChurchMembershipRow {
   id: string;
   account_id: string;
-  status: 'pending' | 'active' | 'rejected' | 'removed_by_church' | 'blocked' | 'left';
+  status: 'pending' | 'active' | 'rejected' | 'removed_by_church' | 'blocked' | 'ended_by_user';
   requested_at: string;
   decided_at: string | null;
   ended_at: string | null;

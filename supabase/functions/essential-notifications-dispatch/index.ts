@@ -79,7 +79,8 @@ export async function handleEssentialNotificationsDispatch(
     });
   }
 
-  // Institutional notification dispatch is restricted to web_admin capability with matching iss/aud
+  // Institutional notification dispatch is restricted strictly to web_admin capability with matching iss/aud
+  // ('mobile' and 'web_consumer' tokens deterministically receive 403)
   const capCheck = assertRouteCapability(claims, 'web_admin', jwtConfig);
   if (!capCheck.allowed) {
     return new Response(JSON.stringify({ error: capCheck.error, code: 403 }), {

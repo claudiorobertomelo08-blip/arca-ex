@@ -53,6 +53,7 @@ function classifyRoute(pathname: string): RouteSecurityClass {
   if (pathname.startsWith('/financial')) return 'financial';
   if (pathname.startsWith('/sovereign')) return 'sovereign';
   if (pathname.startsWith('/admin')) return 'web_admin';
+  if (pathname.startsWith('/churches')) return 'church_management';
   return 'mobile_or_admin';
 }
 

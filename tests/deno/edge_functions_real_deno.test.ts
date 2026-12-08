@@ -27,6 +27,7 @@ function assert(cond: unknown, msg: string): void {
 const TEST_SECRET = 'deno-real-runtime-stage1-secret-32chars';
 const ISSUER = 'arka-ex-auth';
 const MOBILE_AUD = 'arka_mobile';
+const WEB_CONSUMER_AUD = 'arka_web_consumer';
 const ADMIN_AUD = 'arka_web_admin';
 
 async function waitForHttpReady(url: string, attempts = 40): Promise<void> {
@@ -170,6 +171,7 @@ Deno.test('Real Deno Runtime: admin-gateway, auth-recovery & essential-notificat
     SUPABASE_JWT_SECRET: TEST_SECRET,
     ARKA_JWT_ISSUER: ISSUER,
     ARKA_MOBILE_AUDIENCE: MOBILE_AUD,
+    ARKA_WEB_CONSUMER_AUDIENCE: WEB_CONSUMER_AUD,
     ARKA_ADMIN_AUDIENCE: ADMIN_AUD,
   };
 
@@ -193,6 +195,13 @@ Deno.test('Real Deno Runtime: admin-gateway, auth-recovery & essential-notificat
       iss: ISSUER,
       aud: MOBILE_AUD,
       capability: 'mobile',
+      aal: 'aal1',
+    });
+    const webConsumerToken = await signClaim({
+      sub: 'u-web-consumer',
+      iss: ISSUER,
+      aud: WEB_CONSUMER_AUD,
+      capability: 'web_consumer',
       aal: 'aal1',
     });
     const adminAal1 = await signClaim({
@@ -246,6 +255,24 @@ Deno.test('Real Deno Runtime: admin-gateway, auth-recovery & essential-notificat
     });
     await mobileOnAdmin.body?.cancel();
     assertEquals(mobileOnAdmin.status, 403, 'mobile capability on /admin -> 403');
+
+    const webConsumerOnAdmin = await fetch('http://127.0.0.1:18111/admin/church', {
+      headers: { Authorization: `Bearer ${webConsumerToken}` },
+    });
+    await webConsumerOnAdmin.body?.cancel();
+    assertEquals(webConsumerOnAdmin.status, 403, 'web_consumer capability on /admin -> 403');
+
+    const webConsumerOnSovereign = await fetch('http://127.0.0.1:18111/sovereign/counters', {
+      headers: { Authorization: `Bearer ${webConsumerToken}` },
+    });
+    await webConsumerOnSovereign.body?.cancel();
+    assertEquals(webConsumerOnSovereign.status, 403, 'web_consumer capability on /sovereign -> 403');
+
+    const webConsumerOnChurches = await fetch('http://127.0.0.1:18111/churches/overview', {
+      headers: { Authorization: `Bearer ${webConsumerToken}` },
+    });
+    await webConsumerOnChurches.body?.cancel();
+    assertEquals(webConsumerOnChurches.status, 200, 'web_consumer capability on /churches -> 200');
 
     const aal1Sov = await fetch('http://127.0.0.1:18111/sovereign/counters', {
       headers: { Authorization: `Bearer ${adminAal1}` },
@@ -332,6 +359,20 @@ Deno.test('Real Deno Runtime: admin-gateway, auth-recovery & essential-notificat
     });
     await notifMobile.body?.cancel();
     assertEquals(notifMobile.status, 403, 'mobile -> 403 on notification dispatch');
+
+    const notifWebConsumer = await fetch('http://127.0.0.1:18113/essential-notifications-dispatch', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${webConsumerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_type: 'membership_decided',
+        recipient_account_id: 'u-1',
+        event_key: 'k-webc',
+        church_id: 'active-church-1',
+        reference_id: 'ref-1',
+      }),
+    });
+    await notifWebConsumer.body?.cancel();
+    assertEquals(notifWebConsumer.status, 403, 'web_consumer -> 403 on notification dispatch');
 
     const notifVideo = await fetch('http://127.0.0.1:18113/essential-notifications-dispatch', {
       method: 'POST',

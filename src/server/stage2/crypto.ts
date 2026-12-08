@@ -69,6 +69,7 @@ export function getStage2RuntimeConfig(): Stage2RuntimeConfig {
     jwtConfig: getJwtValidationConfig({
       issuer: process.env.ARKA_JWT_ISSUER?.trim() || 'arka-ex-auth',
       mobileAudience: process.env.ARKA_MOBILE_AUDIENCE?.trim() || 'arka_mobile',
+      webConsumerAudience: process.env.ARKA_WEB_CONSUMER_AUDIENCE?.trim() || 'arka_web_consumer',
       adminAudience: process.env.ARKA_ADMIN_AUDIENCE?.trim() || 'arka_web_admin',
     }),
     configuredAdminPasscode,

@@ -146,6 +146,7 @@ export interface LocalAuthAccountSummary {
 export interface Stage2Db {
   pg: PGlite;
   close: () => Promise<void>;
+  asAnon: <T>(fn: (q: QueryFn) => Promise<T>) => Promise<T>;
   asAuthenticatedRls: <T>(claims: VerifiedSessionClaims, fn: (q: QueryFn) => Promise<T>) => Promise<T>;
   asService: <T>(fn: (q: QueryFn) => Promise<T>) => Promise<T>;
   getBootstrapStatus: () => Promise<{
@@ -520,7 +521,7 @@ export async function createStage2Db(opts?: { seedData?: boolean }): Promise<Sta
   }
 
   async function runWithRole<T>(
-    role: 'authenticated' | 'service_role',
+    role: 'anon' | 'authenticated' | 'service_role',
     claims: VerifiedSessionClaims | null,
     fn: (q: QueryFn) => Promise<T>,
   ): Promise<T> {
@@ -559,6 +560,7 @@ export async function createStage2Db(opts?: { seedData?: boolean }): Promise<Sta
     close: async () => {
       await pg.close();
     },
+    asAnon: (fn) => runWithRole('anon', null, fn),
     asAuthenticatedRls: (claims, fn) => runWithRole('authenticated', claims, fn),
     asService: (fn) => runWithRole('service_role', null, fn),
     getBootstrapStatus: async () => {

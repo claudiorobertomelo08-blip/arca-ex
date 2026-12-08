@@ -9,9 +9,13 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SlidingWindowRateLimiter } from './supabase/functions/_shared/security.ts';
+import {
+  InviteStateNonceStore,
+  SlidingWindowRateLimiter,
+} from './supabase/functions/_shared/security.ts';
 import { getSharedStage2Db } from './src/server/stage2/db.ts';
 import { handleStage2AdminRequest } from './src/server/stage2/router.ts';
+import { handleStage2bRequest } from './src/server/stage2b/router.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,6 +64,7 @@ export async function createStage2App(): Promise<express.Express> {
   const app = express();
   const db = await getSharedStage2Db();
   const rateLimiter = new SlidingWindowRateLimiter();
+  const nonceStore = new InviteStateNonceStore();
 
   // Security headers baseline
   app.disable('x-powered-by');
@@ -96,7 +101,13 @@ export async function createStage2App(): Promise<express.Express> {
   app.use('/api', async (req, res) => {
     try {
       const webReq = await toWebRequest(req);
-      const webRes = await handleStage2AdminRequest(webReq, { db, rateLimiter });
+      const reqPathname = new URL(webReq.url).pathname;
+      const webRes =
+        reqPathname === '/api/invites' ||
+        reqPathname.startsWith('/api/invites/') ||
+        reqPathname.startsWith('/api/churches/')
+          ? await handleStage2bRequest(webReq, { db, rateLimiter, nonceStore })
+          : await handleStage2AdminRequest(webReq, { db, rateLimiter });
       await sendWebResponse(webRes, res);
     } catch (err) {
       console.error('Stage 2 API handler error:', err);
