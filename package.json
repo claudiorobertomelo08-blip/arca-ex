@@ -10,9 +10,10 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:stage1": "vitest run tests/stage1",
-    "test:stage2": "vitest run tests/stage2",
-    "test:all": "vitest run tests/stage1 tests/stage2"
+    "test:stage1": "vitest run tests/stage1/",
+    "test:stage2": "vitest run tests/stage2/",
+    "test:stage2b": "vitest run tests/stage2b/",
+    "test:all": "vitest run tests/stage1/ tests/stage2/ tests/stage2b/"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

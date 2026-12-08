@@ -45,6 +45,13 @@ describe('Teste 6 — Proteção de Dados Privados, Auditoria Sem Segredos, ADR-
     );
     churchId = ch.id;
 
+    // D2B-02: public_churches_directory_view strictly exposes verified churches
+    await db.asUser(U_SOVEREIGN, { capability: 'web_admin', aal: 'aal2' }, (q) =>
+      q(`SELECT public.verify_church_institution($1, 'verified', 'Precondição diretório público D2B-02')`, [
+        churchId,
+      ]),
+    );
+
     await db.asUser(U_PUBLIC_USER, {}, (q) =>
       q(`INSERT INTO public.follows (follower_account_id, target_type, target_church_id) VALUES ($1, 'church', $2)`, [
         U_PUBLIC_USER,
