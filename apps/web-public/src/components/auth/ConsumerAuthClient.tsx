@@ -7,9 +7,14 @@ import type { SanitizedOriginSummary } from '../../lib/authOriginServer.ts';
 interface ConsumerAuthClientProps {
   mode: 'login' | 'signup' | 'recovery';
   originSummary: SanitizedOriginSummary;
+  sandboxModeEnabled?: boolean;
 }
 
-export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientProps) {
+export function ConsumerAuthClient({
+  mode,
+  originSummary,
+  sandboxModeEnabled = false,
+}: ConsumerAuthClientProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -121,8 +126,64 @@ export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientPr
     }
   }
 
+  async function handleGoogleButtonClick() {
+    if (sandboxModeEnabled) {
+      setGooglePanelOpen((prev) => !prev);
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      const res = await fetch('/api/auth/consumer/oauth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'start',
+          ...(originSummary.originPath ? { origin: originSummary.originPath } : {}),
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        authorizeUrl?: string;
+      };
+
+      if (!res.ok || !data.authorizeUrl) {
+        setErrorMessage(
+          data.message ||
+            'Autenticação Google via provedor GoTrue indisponível neste ambiente.',
+        );
+        return;
+      }
+
+      let targetUrl: URL;
+      try {
+        targetUrl = new URL(data.authorizeUrl);
+      } catch {
+        setErrorMessage('URL de autorização do provedor inválida.');
+        return;
+      }
+
+      if (targetUrl.protocol !== 'https:' && targetUrl.protocol !== 'http:') {
+        setErrorMessage('Protocolo de redirecionamento OAuth bloqueado.');
+        return;
+      }
+
+      window.location.assign(targetUrl.toString());
+    } catch {
+      setErrorMessage('Falha ao iniciar fluxo Google OAuth.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleGoogleSandboxSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!sandboxModeEnabled) return;
     setSubmitting(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -148,11 +209,11 @@ export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientPr
       };
 
       if (!res.ok) {
-        setErrorMessage(data.message || 'Não foi possível concluir o acesso com Google.');
+        setErrorMessage(data.message || 'Não foi possível concluir a simulação Google no sandbox.');
         return;
       }
 
-      setSuccessMessage('Identidade Google autenticada. Redirecionando...');
+      setSuccessMessage('Identidade Google simulada no sandbox. Redirecionando...');
       const nextRelative =
         typeof data.callbackPath === 'string' &&
         data.callbackPath.startsWith('/') &&
@@ -314,7 +375,7 @@ export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientPr
           </div>
         )}
 
-        {mode === 'signup' && (
+        {mode === 'signup' && sandboxModeEnabled && (
           <label className="flex items-center gap-2 text-xs text-[#57534E]">
             <input
               type="checkbox"
@@ -322,7 +383,7 @@ export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientPr
               onChange={(e) => setRequireVerification(e.target.checked)}
               className="h-4 w-4 border border-[#D6D0C4]"
             />
-            Exigir confirmação de e-mail em etapa separada antes de ativar sessão (sandbox)
+            Exigir confirmação de e-mail simulada em etapa separada (apenas sandbox)
           </label>
         )}
 
@@ -345,28 +406,32 @@ export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientPr
         <div className="space-y-3 border-t border-[#E5E0D5] pt-5">
           <button
             type="button"
-            onClick={() => setGooglePanelOpen((prev) => !prev)}
+            onClick={handleGoogleButtonClick}
             disabled={submitting}
-            className="w-full border border-[#D6D0C4] bg-[#FBF9F5] px-4 py-2.5 text-sm font-medium text-[#1C1917] transition-colors hover:border-[#1C1917]"
+            className="w-full border border-[#D6D0C4] bg-[#FBF9F5] px-4 py-2.5 text-sm font-medium text-[#1C1917] transition-colors hover:border-[#1C1917] disabled:opacity-60"
           >
             Continuar com Google
           </button>
 
-          {googlePanelOpen && (
+          {sandboxModeEnabled && googlePanelOpen && (
             <form
               onSubmit={handleGoogleSandboxSubmit}
-              className="space-y-3 border border-[#E5E0D5] bg-[#F3EFE6]/60 p-4"
+              className="space-y-3 border border-[#78350F]/40 bg-[#F3EFE6]/80 p-4"
             >
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#78350F]">
+                SIMULAÇÃO ISOLADA DE TESTES (NÃO É PRODUÇÃO)
+              </p>
               <p className="text-xs leading-relaxed text-[#57534E]">
-                Modo Sandbox Isolado: simule a identidade Google verificada para testar
-                convergência 1:1 (Elo 1) e retorno seguro ao callback sem credenciais externas.
+                Este formulário simula um provedor Google apenas em desenvolvimento/testes locais
+                sobre PGlite isolado. Em produção, este painel nunca é renderizado nem aceito pela
+                API.
               </p>
               <div>
                 <label
                   htmlFor="google-sandbox-email"
                   className="block text-xs font-medium text-[#57534E]"
                 >
-                  E-mail verificado da conta Google
+                  E-mail simulado para teste local (Sandbox)
                 </label>
                 <input
                   id="google-sandbox-email"
@@ -383,7 +448,7 @@ export function ConsumerAuthClient({ mode, originSummary }: ConsumerAuthClientPr
                 disabled={submitting}
                 className="w-full bg-[#1C1917] px-3 py-2 text-xs font-medium text-white hover:bg-[#1C1917]/90 disabled:opacity-60"
               >
-                Autenticar identidade Google (Sandbox)
+                Executar simulação Google (Sandbox)
               </button>
             </form>
           )}

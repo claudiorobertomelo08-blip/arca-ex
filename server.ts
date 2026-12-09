@@ -15,6 +15,7 @@ import {
 } from './supabase/functions/_shared/security.ts';
 import { getSharedStage2Db } from './src/server/stage2/db.ts';
 import { handleStage2AdminRequest } from './src/server/stage2/router.ts';
+import { resolveConsumerAuthRuntime } from './src/server/stage2b/authConsumerAdapter.ts';
 import { handleStage2bRequest } from './src/server/stage2b/router.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -117,13 +118,32 @@ export async function createStage2App(): Promise<express.Express> {
     try {
       const webReq = await toWebRequest(req);
       const reqPathname = new URL(webReq.url).pathname;
-      const webRes =
+      const isStage2bPath =
         reqPathname === '/api/invites' ||
         reqPathname.startsWith('/api/invites/') ||
         reqPathname.startsWith('/api/churches/') ||
-        reqPathname.startsWith('/api/auth/consumer/')
-          ? await handleStage2bRequest(webReq, { db, rateLimiter, nonceStore })
-          : await handleStage2AdminRequest(webReq, { db, rateLimiter });
+        reqPathname.startsWith('/api/auth/consumer/');
+
+      let webRes: Response;
+      if (isStage2bPath) {
+        const consumerRuntime = resolveConsumerAuthRuntime();
+        if (consumerRuntime.sandboxForbiddenInProduction) {
+          res.status(503).json({
+            error: 'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+            message: 'Modo sandbox isolado é estritamente proibido em ambiente de produção.',
+          });
+          return;
+        }
+        webRes = await handleStage2bRequest(webReq, {
+          db,
+          rateLimiter,
+          nonceStore,
+          consumerAuthMode: consumerRuntime.mode,
+          preferRemoteGoTrue: consumerRuntime.mode === 'supabase_gotrue',
+        });
+      } else {
+        webRes = await handleStage2AdminRequest(webReq, { db, rateLimiter });
+      }
       await sendWebResponse(webRes, res);
     } catch (err) {
       console.error('Stage 2 API handler error:', err);

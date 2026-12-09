@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { ConsumerAuthClient } from '../../components/auth/ConsumerAuthClient.tsx';
-import { resolveSanitizedOriginForPage } from '../../lib/authOriginServer.ts';
+import {
+  getConsumerAuthUiRuntime,
+  resolveSanitizedOriginForPage,
+} from '../../lib/authOriginServer.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,5 +15,12 @@ export const metadata: Metadata = {
 
 export default async function RecuperarAcessoPage() {
   const originSummary = await resolveSanitizedOriginForPage(undefined);
-  return <ConsumerAuthClient mode="recovery" originSummary={originSummary} />;
+  const { sandboxModeEnabled } = getConsumerAuthUiRuntime();
+  return (
+    <ConsumerAuthClient
+      mode="recovery"
+      originSummary={originSummary}
+      sandboxModeEnabled={sandboxModeEnabled}
+    />
+  );
 }

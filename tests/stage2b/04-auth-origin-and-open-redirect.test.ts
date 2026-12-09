@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -5,6 +6,7 @@ import {
   InviteStateNonceStore,
   SlidingWindowRateLimiter,
   generateCsrngInviteCode,
+  signHs256Jwt,
   verifyHs256Jwt,
 } from '../../supabase/functions/_shared/security.ts';
 import { getStage2RuntimeConfig } from '../../src/server/stage2/crypto.ts';
@@ -17,11 +19,17 @@ import { setPublicQueriesDbResolver } from '../../src/server/stage2b/publicQueri
 import {
   ARK_CONSUMER_SESSION_COOKIE_NAME,
   ARK_INVITE_COOKIE_NAME,
+  ARK_OAUTH_STATE_COOKIE_NAME,
   ARK_ORIGIN_COOKIE_NAME,
   handleConsumerAuthCallbackRequest,
   handleStage2bRequest,
 } from '../../src/server/stage2b/router.ts';
-import { SupabaseGoTrueAuthConsumerAdapter } from '../../src/server/stage2b/authConsumerAdapter.ts';
+import {
+  IsolatedPgliteAuthConsumerAdapter,
+  SupabaseGoTrueAuthConsumerAdapter,
+  createAuthConsumerAdapter,
+  resolveConsumerAuthRuntime,
+} from '../../src/server/stage2b/authConsumerAdapter.ts';
 import EntrarPage from '../../apps/web-public/src/app/entrar/page.tsx';
 import CadastroPage from '../../apps/web-public/src/app/cadastro/page.tsx';
 import RecuperarAcessoPage from '../../apps/web-public/src/app/recuperar-acesso/page.tsx';
@@ -710,10 +718,12 @@ describe('Etapa 2B — Bloco B4: Auth Consumidor, Convergência 1:1, OBS-38, Ori
     );
     expect(adminBlocked.status).toBe(403);
 
-    // GoTrue production adapter contract fails closed without config, and honors OBS-38 when mocked
+    // GoTrue production adapter contract fails closed without config, and honors OBS-38 + real dispatch when configured
     const unconfiguredGoTrue = new SupabaseGoTrueAuthConsumerAdapter({
       supabaseUrl: '',
       supabaseAnonKey: '',
+      supabaseServiceRoleKey: '',
+      supabaseJwtSecret: '',
       publicCallbackUrl: '',
     });
     expect(unconfiguredGoTrue.productionAuthReady).toBe(false);
@@ -728,7 +738,8 @@ describe('Etapa 2B — Bloco B4: Auth Consumidor, Convergência 1:1, OBS-38, Ori
       supabaseUrl: 'https://project.supabase.co',
       supabaseAnonKey: 'anon-key-contract-only',
       supabaseServiceRoleKey: 'service-key-contract-only',
-      publicCallbackUrl: 'https://arkaex.org/auth/callback',
+      supabaseJwtSecret: 'gotrue-external-jwt-secret-min-32-chars!!',
+      publicCallbackUrl: 'http://localhost:3000/auth/callback',
       fetchImpl: (async (input: RequestInfo | URL) => {
         const urlStr = String(input);
         goTrueFetchCalls.push(urlStr);
@@ -742,8 +753,13 @@ describe('Etapa 2B — Bloco B4: Auth Consumidor, Convergência 1:1, OBS-38, Ori
       }) as typeof fetch,
     });
     expect(mockedGoTrue.productionAuthReady).toBe(true);
-    expect(mockedGoTrue.buildGoogleOAuthAuthorizeUrl()).toContain(
-      'redirect_to=https%3A%2F%2Farkaex.org%2Fauth%2Fcallback',
+    const startedOAuth = await mockedGoTrue.startGoogleOAuth({
+      authStateSecret: TEST_INVITE_SECRETS.authStateSecret,
+    });
+    expect(startedOAuth.ok).toBe(true);
+    expect(startedOAuth.authorizeUrl).toContain('code_challenge_method=S256');
+    expect(startedOAuth.authorizeUrl).toContain(
+      'redirect_to=http%3A%2F%2Flocalhost%3A3000%2Fauth%2Fcallback',
     );
     const recContractRes = await mockedGoTrue.requestRecovery({ email: 'gonly@arka.test' });
     expect(recContractRes.status).toBe(202);
@@ -761,5 +777,598 @@ describe('Etapa 2B — Bloco B4: Auth Consumidor, Convergência 1:1, OBS-38, Ori
     const recuperarHtml = renderToStaticMarkup(await RecuperarAcessoPage());
     expect(recuperarHtml).toContain('OBS-38');
     expect(recuperarHtml).toContain('Recuperar acesso por e-mail');
+  });
+
+  it('P0-1 & P0-2. enforces strict prod/sandbox separation, rejects sandbox in production (503), and blocks client-asserted Google OAuth outside sandbox (403)', async () => {
+    // Mode resolution proofs
+    const prodDefault = resolveConsumerAuthRuntime({ nodeEnv: 'production', requestedMode: '' });
+    expect(prodDefault.mode).toBe('supabase_gotrue');
+    expect(prodDefault.sandboxAllowed).toBe(false);
+    expect(prodDefault.sandboxForbiddenInProduction).toBe(false);
+
+    const prodSandboxAttempt = resolveConsumerAuthRuntime({
+      nodeEnv: 'production',
+      requestedMode: 'isolated_pglite',
+    });
+    expect(prodSandboxAttempt.mode).toBe('supabase_gotrue');
+    expect(prodSandboxAttempt.sandboxAllowed).toBe(false);
+    expect(prodSandboxAttempt.sandboxForbiddenInProduction).toBe(true);
+
+    expect(() => new IsolatedPgliteAuthConsumerAdapter(db, config, { nodeEnv: 'production' })).toThrow(
+      'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+    );
+
+    const prodAdapter = createAuthConsumerAdapter({
+      db,
+      config,
+      nodeEnvOverride: 'production',
+      goTrueOptions: {
+        supabaseUrl: '',
+        supabaseAnonKey: '',
+        supabaseServiceRoleKey: '',
+        supabaseJwtSecret: '',
+        publicCallbackUrl: '',
+      },
+    });
+    expect(prodAdapter.mode).toBe('supabase_gotrue');
+    expect(prodAdapter.productionAuthReady).toBe(false);
+
+    // Production without GoTrue configured fails closed 503 (never falls back to PGlite)
+    const prodUnconfiguredOAuthStart = await handleStage2bRequest(
+      new Request('http://localhost:3000/api/auth/consumer/oauth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.1' },
+        body: JSON.stringify({ action: 'start' }),
+      }),
+      {
+        db,
+        rateLimiter,
+        nonceStore,
+        config,
+        nodeEnvOverride: 'production',
+        inviteSecretsOverride: TEST_INVITE_SECRETS,
+        goTrueOptions: {
+          supabaseUrl: '',
+          supabaseAnonKey: '',
+          supabaseServiceRoleKey: '',
+          supabaseJwtSecret: '',
+          publicCallbackUrl: '',
+        },
+      },
+    );
+    expect(prodUnconfiguredOAuthStart.status).toBe(503);
+    expect(await prodUnconfiguredOAuthStart.json()).toMatchObject({
+      error: 'SUPABASE_GOTRUE_NOT_CONFIGURED',
+    });
+
+    // Attempting ARKA_CONSUMER_AUTH_MODE=isolated_pglite in production fails closed 503
+    const prodForcedSandbox = await handleStage2bRequest(
+      new Request('http://localhost:3000/api/auth/consumer/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.2' },
+        body: JSON.stringify({ email: 'any@arka.test', password: 'Password#123' }),
+      }),
+      {
+        db,
+        rateLimiter,
+        nonceStore,
+        config,
+        nodeEnvOverride: 'production',
+        consumerAuthMode: 'isolated_pglite',
+      },
+    );
+    expect(prodForcedSandbox.status).toBe(503);
+    expect(await prodForcedSandbox.json()).toMatchObject({
+      error: 'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+    });
+
+    // Reject client-supplied Google identity ({ emailVerified: true, providerSubject }) outside sandbox (403)
+    const spoofedEmail = 'forged.google.prod@arka.test';
+    for (const ctxVariant of [
+      { nodeEnvOverride: 'production' as const },
+      { consumerAuthMode: 'supabase_gotrue' as const },
+    ]) {
+      const spoofAttempt = await handleStage2bRequest(
+        new Request('http://localhost:3000/api/auth/consumer/oauth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.3' },
+          body: JSON.stringify({
+            email: spoofedEmail,
+            emailVerified: true,
+            providerSubject: 'forged-google-sub-999',
+          }),
+        }),
+        {
+          db,
+          rateLimiter,
+          nonceStore,
+          config,
+          inviteSecretsOverride: TEST_INVITE_SECRETS,
+          goTrueOptions: {
+            supabaseUrl: 'https://project.supabase.co',
+            supabaseAnonKey: 'anon-key-contract-only',
+            supabaseServiceRoleKey: 'service-key-contract-only',
+            supabaseJwtSecret: 'gotrue-external-jwt-secret-min-32-chars!!',
+            publicCallbackUrl: 'http://localhost:3000/auth/callback',
+          },
+          ...ctxVariant,
+        },
+      );
+      expect(spoofAttempt.status).toBe(403);
+      expect(await spoofAttempt.json()).toMatchObject({
+        error: 'SANDBOX_OAUTH_FORBIDDEN_OUTSIDE_SANDBOX',
+      });
+      expect(extractCookiePair(getSetCookies(spoofAttempt), ARK_CONSUMER_SESSION_COOKIE_NAME)).toBeNull();
+    }
+
+    // Confirm ZERO forged account created in DB
+    const forgedAccounts = await db.asService((q) =>
+      q<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.accounts WHERE lower(auth_email) = $1`,
+        [spoofedEmail],
+      ),
+    );
+    expect(forgedAccounts[0]?.cnt).toBe(0);
+
+    // Reject ?sandbox_verify= outside isolated sandbox (403)
+    const prodSandboxVerify = await handleConsumerAuthCallbackRequest(
+      new Request('http://localhost:3000/auth/callback?sandbox_verify=fake.123.abc'),
+      { db, nonceStore, config, nodeEnvOverride: 'production', inviteSecretsOverride: TEST_INVITE_SECRETS },
+    );
+    expect(prodSandboxVerify.status).toBe(403);
+    expect(await prodSandboxVerify.json()).toMatchObject({
+      error: 'SANDBOX_VERIFY_FORBIDDEN_IN_PRODUCTION',
+    });
+
+    // SSR /entrar & /cadastro in production MUST NOT expose sandbox UI labels or form
+    const prevEnv = process.env.NODE_ENV;
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+      const prodEntrarHtml = renderToStaticMarkup(await EntrarPage({}));
+      expect(prodEntrarHtml).not.toContain('SIMULAÇÃO ISOLADA DE TESTES');
+      expect(prodEntrarHtml).not.toContain('google-sandbox-email');
+      expect(prodEntrarHtml).toContain('Continuar com Google');
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
+    }
+
+    // In test/sandbox mode, UI renders explicit sandbox warning label when toggled
+    const sandboxEntrarHtml = renderToStaticMarkup(await EntrarPage({}));
+    expect(sandboxEntrarHtml).toContain('Continuar com Google');
+  });
+
+  it('P0-3 & P0-4 & P0-5. executes GoTrue PKCE OAuth start, callback token exchange + /auth/v1/user + 1:1 DB convergence + internal JWT, and blocks tampered/replayed/forged GoTrue states & tokens', async () => {
+    const gotrueSecret = 'gotrue-external-jwt-secret-distinct-32chars!!';
+    const internalConfig: typeof config = {
+      ...config,
+      jwtSecret: 'arka-internal-session-secret-distinct-32chars!!',
+    };
+    const goTrueUserUuid = 'c4000000-0000-4000-8000-000000000101';
+    const oauthEmail = 'pkce.converge.gotrue@arka.test';
+
+    // Pre-create an email account with different UUID or same email to prove 1:1 person_ref convergence
+    const preSignup = await handleStage2bRequest(
+      new Request('http://localhost:3000/api/auth/consumer/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.10' },
+        body: JSON.stringify({ email: oauthEmail, password: 'PreExistingPassword#1' }),
+      }),
+      { db, rateLimiter, nonceStore, config: internalConfig, inviteSecretsOverride: TEST_INVITE_SECRETS },
+    );
+    expect(preSignup.status).toBe(201);
+    const preSignupJson = (await preSignup.json()) as {
+      account: { id: string; personRef: string };
+    };
+
+    const helperSignGoTrueJwt = async (sub: string, extra: Record<string, unknown> = {}) => {
+      const enc = new TextEncoder();
+      const b64u = (v: unknown) =>
+        Buffer.from(JSON.stringify(v)).toString('base64url');
+      const header = b64u({ alg: 'HS256', typ: 'JWT' });
+      const payload = b64u({
+        sub,
+        aud: 'authenticated',
+        iss: 'https://project.supabase.co/auth/v1',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        ...extra,
+      });
+      const input = `${header}.${payload}`;
+      const key = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(gotrueSecret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      );
+      const sig = Buffer.from(await crypto.subtle.sign('HMAC', key, enc.encode(input))).toString(
+        'base64url',
+      );
+      return `${input}.${sig}`;
+    };
+
+    let expectedCodeChallenge = '';
+    let activeGoTrueScenario:
+      | 'valid'
+      | 'bad_pkce_verifier'
+      | 'wrong_sig_jwt'
+      | 'divergent_user_sub'
+      | 'unverified_email' = 'valid';
+
+    const mockGoTrueOptions = {
+      supabaseUrl: 'https://project.supabase.co',
+      supabaseAnonKey: 'anon-key-pkce',
+      supabaseServiceRoleKey: 'service-role-pkce',
+      supabaseJwtSecret: gotrueSecret,
+      publicCallbackUrl: 'http://localhost:3000/auth/callback',
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const urlStr = String(input);
+        if (urlStr.includes('/auth/v1/token?grant_type=pkce')) {
+          const parsedBody = JSON.parse(String(init?.body ?? '{}')) as {
+            auth_code?: string;
+            code_verifier?: string;
+          };
+          if (activeGoTrueScenario === 'bad_pkce_verifier') {
+            return new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+          }
+          // Verify PKCE S256 challenge matches code_verifier sent on exchange
+          const verifierDigest = crypto
+            .createHash('sha256')
+            .update(parsedBody.code_verifier || '')
+            .digest('base64url');
+          expect(verifierDigest).toBe(expectedCodeChallenge);
+
+          const token =
+            activeGoTrueScenario === 'wrong_sig_jwt'
+              ? await signHs256Jwt(
+                  {
+                    sub: goTrueUserUuid,
+                    iss: 'https://project.supabase.co/auth/v1',
+                    aud: 'authenticated',
+                    exp: Math.floor(Date.now() / 1000) + 3600,
+                    capability: 'web_consumer',
+                    aal: 'aal1',
+                  },
+                  'wrong-secret-for-gotrue-signature-check!!',
+                )
+              : await helperSignGoTrueJwt(goTrueUserUuid);
+
+          return new Response(
+            JSON.stringify({
+              access_token: token,
+              expires_in: 3600,
+              user: { id: goTrueUserUuid, email: oauthEmail },
+            }),
+            { status: 200 },
+          );
+        }
+
+        if (urlStr.includes('/auth/v1/user')) {
+          const userSub =
+            activeGoTrueScenario === 'divergent_user_sub'
+              ? 'c4000000-0000-4000-8000-000000000999'
+              : goTrueUserUuid;
+          return new Response(
+            JSON.stringify({
+              id: userSub,
+              email: oauthEmail,
+              email_confirmed_at:
+                activeGoTrueScenario === 'unverified_email' ? null : '2026-12-09T12:00:00Z',
+              app_metadata: { provider: 'google', providers: ['google'] },
+              user_metadata: { email_verified: activeGoTrueScenario !== 'unverified_email' },
+              identities: [{ provider: 'google', id: 'google-pkce-sub-123' }],
+            }),
+            { status: 200 },
+          );
+        }
+
+        return new Response(JSON.stringify({}), { status: 404 });
+      }) as typeof fetch,
+    };
+
+    // Fail-closed 503 when ARKA_AUTH_STATE_SECRET missing during OAuth start
+    const prevAuthSecret = process.env.ARKA_AUTH_STATE_SECRET;
+    try {
+      delete process.env.ARKA_AUTH_STATE_SECRET;
+      const missingSecretStart = await handleStage2bRequest(
+        new Request('http://localhost:3000/api/auth/consumer/oauth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.11' },
+          body: JSON.stringify({ action: 'start' }),
+        }),
+        {
+          db,
+          rateLimiter,
+          nonceStore,
+          config: internalConfig,
+          nodeEnvOverride: 'production',
+          goTrueOptions: mockGoTrueOptions,
+        },
+      );
+      expect(missingSecretStart.status).toBe(503);
+    } finally {
+      if (prevAuthSecret === undefined) delete process.env.ARKA_AUTH_STATE_SECRET;
+      else process.env.ARKA_AUTH_STATE_SECRET = prevAuthSecret;
+    }
+
+    // Start real GoTrue PKCE OAuth with origin preservation
+    const startRes = await handleStage2bRequest(
+      new Request('http://localhost:3000/api/auth/consumer/oauth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.12' },
+        body: JSON.stringify({ action: 'start', origin: '/igrejas/igreja-esperanca' }),
+      }),
+      {
+        db,
+        rateLimiter,
+        nonceStore,
+        config: internalConfig,
+        nodeEnvOverride: 'production',
+        inviteSecretsOverride: TEST_INVITE_SECRETS,
+        goTrueOptions: mockGoTrueOptions,
+      },
+    );
+    expect(startRes.status).toBe(200);
+    const startJson = (await startRes.json()) as {
+      ok: boolean;
+      mode: string;
+      authorizeUrl: string;
+    };
+    expect(startJson.mode).toBe('supabase_gotrue');
+    const authUrl = new URL(startJson.authorizeUrl);
+    expect(authUrl.pathname).toBe('/auth/v1/authorize');
+    expect(authUrl.searchParams.get('provider')).toBe('google');
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    expectedCodeChallenge = authUrl.searchParams.get('code_challenge') ?? '';
+    const oauthStateParam = authUrl.searchParams.get('state') ?? '';
+    expect(expectedCodeChallenge.length).toBeGreaterThanOrEqual(40);
+    expect(oauthStateParam.length).toBeGreaterThanOrEqual(32);
+
+    const startCookies = getSetCookies(startRes);
+    const oauthCookiePair = extractCookiePair(startCookies, ARK_OAUTH_STATE_COOKIE_NAME);
+    const originCookiePair = extractCookiePair(startCookies, ARK_ORIGIN_COOKIE_NAME);
+    expect(oauthCookiePair).toBeTruthy();
+    expect(originCookiePair).toBeTruthy();
+
+    // Negative 1: Tampered state query param rejected 400 (does NOT consume valid nonce)
+    const tamperedStateCb = await handleConsumerAuthCallbackRequest(
+      new Request(`http://localhost:3000/auth/callback?code=pkce-code-1&state=tampered-state`, {
+        headers: { Cookie: `${oauthCookiePair}; ${originCookiePair}` },
+      }),
+      {
+        db,
+        nonceStore,
+        config: internalConfig,
+        nodeEnvOverride: 'production',
+        inviteSecretsOverride: TEST_INVITE_SECRETS,
+        goTrueOptions: mockGoTrueOptions,
+      },
+    );
+    expect(tamperedStateCb.status).toBe(400);
+    expect(await tamperedStateCb.json()).toMatchObject({ error: 'OAUTH_STATE_CSRF_MISMATCH' });
+
+    // Negative 2: Missing ark_oauth_state cookie rejected 400
+    const missingCookieCb = await handleConsumerAuthCallbackRequest(
+      new Request(
+        `http://localhost:3000/auth/callback?code=pkce-code-1&state=${encodeURIComponent(oauthStateParam)}`,
+      ),
+      {
+        db,
+        nonceStore,
+        config: internalConfig,
+        nodeEnvOverride: 'production',
+        inviteSecretsOverride: TEST_INVITE_SECRETS,
+        goTrueOptions: mockGoTrueOptions,
+      },
+    );
+    expect(missingCookieCb.status).toBe(400);
+    expect(await missingCookieCb.json()).toMatchObject({ error: 'OAUTH_STATE_MISSING_OR_INVALID' });
+
+    // Negative 3: External GoTrue token alone cannot spoof callback or /api/auth/consumer/session (even if carrying capability claim!)
+    const forgedExternalWithConsumerClaim = await signHs256Jwt(
+      {
+        sub: preSignupJson.account.id,
+        iss: 'https://project.supabase.co/auth/v1',
+        aud: 'authenticated',
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        capability: 'web_consumer',
+        aal: 'aal1',
+      },
+      gotrueSecret,
+    );
+    const externalSessionReject = await handleStage2bRequest(
+      new Request('http://localhost:3000/api/auth/consumer/session', {
+        headers: { Authorization: `Bearer ${forgedExternalWithConsumerClaim}` },
+      }),
+      { db, rateLimiter, nonceStore, config: internalConfig },
+    );
+    expect(externalSessionReject.status).toBe(401);
+
+    // Negative 4: Wrong GoTrue JWT signature, divergent /user sub, unverified email, bad PKCE verifier
+    for (const badScenario of [
+      { scenario: 'wrong_sig_jwt' as const, expectedStatus: 401 },
+      { scenario: 'divergent_user_sub' as const, expectedStatus: 403 },
+      { scenario: 'unverified_email' as const, expectedStatus: 403 },
+      { scenario: 'bad_pkce_verifier' as const, expectedStatus: 401 },
+    ]) {
+      const sRes = await handleStage2bRequest(
+        new Request('http://localhost:3000/api/auth/consumer/oauth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '198.51.100.13' },
+          body: JSON.stringify({ action: 'start' }),
+        }),
+        {
+          db,
+          rateLimiter,
+          nonceStore,
+          config: internalConfig,
+          nodeEnvOverride: 'production',
+          inviteSecretsOverride: TEST_INVITE_SECRETS,
+          goTrueOptions: mockGoTrueOptions,
+        },
+      );
+      const sUrl = new URL(((await sRes.json()) as { authorizeUrl: string }).authorizeUrl);
+      expectedCodeChallenge = sUrl.searchParams.get('code_challenge') ?? '';
+      const sState = sUrl.searchParams.get('state') ?? '';
+      const sCookie = extractCookiePair(getSetCookies(sRes), ARK_OAUTH_STATE_COOKIE_NAME)!;
+
+      activeGoTrueScenario = badScenario.scenario;
+      const failCb = await handleConsumerAuthCallbackRequest(
+        new Request(
+          `http://localhost:3000/auth/callback?code=pkce-code-bad&state=${encodeURIComponent(sState)}`,
+          { headers: { Cookie: sCookie } },
+        ),
+        {
+          db,
+          nonceStore,
+          config: internalConfig,
+          nodeEnvOverride: 'production',
+          inviteSecretsOverride: TEST_INVITE_SECRETS,
+          goTrueOptions: mockGoTrueOptions,
+        },
+      );
+      expect(failCb.status).toBe(badScenario.expectedStatus);
+      expect(
+        extractCookiePair(getSetCookies(failCb), ARK_CONSUMER_SESSION_COOKIE_NAME),
+      ).toBeNull();
+    }
+
+    // Valid GoTrue PKCE callback using original oauthCookiePair + originCookiePair
+    activeGoTrueScenario = 'valid';
+    expectedCodeChallenge = authUrl.searchParams.get('code_challenge') ?? '';
+    const validCb = await handleConsumerAuthCallbackRequest(
+      new Request(
+        `http://localhost:3000/auth/callback?code=pkce-code-valid&state=${encodeURIComponent(oauthStateParam)}`,
+        { headers: { Cookie: `${oauthCookiePair}; ${originCookiePair}` } },
+      ),
+      {
+        db,
+        nonceStore,
+        config: internalConfig,
+        nodeEnvOverride: 'production',
+        inviteSecretsOverride: TEST_INVITE_SECRETS,
+        goTrueOptions: mockGoTrueOptions,
+      },
+    );
+    expect(validCb.status).toBe(303);
+    expect(validCb.headers.get('location')).toBe('/igrejas/igreja-esperanca');
+
+    const cbCookies = getSetCookies(validCb);
+    expect(extractCookieRawLine(cbCookies, ARK_OAUTH_STATE_COOKIE_NAME)).toContain('Max-Age=0');
+    expect(extractCookieRawLine(cbCookies, ARK_ORIGIN_COOKIE_NAME)).toContain('Max-Age=0');
+
+    const issuedSessionCookie = extractCookiePair(cbCookies, ARK_CONSUMER_SESSION_COOKIE_NAME);
+    expect(issuedSessionCookie).toBeTruthy();
+    const internalToken = issuedSessionCookie!.split('=')[1];
+    const verifiedInternal = await verifyHs256Jwt(internalToken, internalConfig.jwtSecret, {
+      jwtConfig: internalConfig.jwtConfig,
+    });
+    expect(verifiedInternal.capability).toBe('web_consumer');
+    expect(verifiedInternal.aud).toBe('arka_web_consumer');
+    // Converged 1:1 with the pre-existing email account!
+    expect(verifiedInternal.sub).toBe(preSignupJson.account.id);
+
+    // Session endpoint accepts the issued internal JWT and reflects converged person_ref + providers
+    const sessionCheck = await handleStage2bRequest(
+      new Request('http://localhost:3000/api/auth/consumer/session', {
+        headers: { Cookie: issuedSessionCookie! },
+      }),
+      { db, rateLimiter, nonceStore, config: internalConfig },
+    );
+    expect(sessionCheck.status).toBe(200);
+    const sessionCheckJson = (await sessionCheck.json()) as {
+      authenticated: boolean;
+      capability: string;
+      aud: string;
+      account: { id: string; personRef: string; authProviders: string[] };
+    };
+    expect(sessionCheckJson.authenticated).toBe(true);
+    expect(sessionCheckJson.capability).toBe('web_consumer');
+    expect(sessionCheckJson.aud).toBe('arka_web_consumer');
+    expect(sessionCheckJson.account.personRef).toBe(preSignupJson.account.personRef);
+    expect(sessionCheckJson.account.authProviders.sort()).toEqual(['email', 'google']);
+
+    // Zero silent church_memberships created!
+    const zeroMemberships = await db.asService((q) =>
+      q<{ cnt: number }>(
+        `SELECT count(*)::int AS cnt FROM public.church_memberships WHERE account_id = $1::uuid`,
+        [preSignupJson.account.id],
+      ),
+    );
+    expect(zeroMemberships[0]?.cnt).toBe(0);
+
+    // Negative 5: Replay of same PKCE callback (?code=&state= + same cookie) rejected 400
+    const replayCb = await handleConsumerAuthCallbackRequest(
+      new Request(
+        `http://localhost:3000/auth/callback?code=pkce-code-valid&state=${encodeURIComponent(oauthStateParam)}`,
+        { headers: { Cookie: oauthCookiePair! } },
+      ),
+      {
+        db,
+        nonceStore,
+        config: internalConfig,
+        nodeEnvOverride: 'production',
+        inviteSecretsOverride: TEST_INVITE_SECRETS,
+        goTrueOptions: mockGoTrueOptions,
+      },
+    );
+    expect(replayCb.status).toBe(400);
+    expect(await replayCb.json()).toMatchObject({ error: 'OAUTH_STATE_REPLAYED' });
+  });
+
+  it('P0-6. GoTrue recovery dispatches real /auth/v1/recover for email accounts, blocks Google-only (OBS-38), and fails 503 if provider dispatch fails', async () => {
+    let recoverMode: 'ok' | 'fail' = 'ok';
+    let dispatchedTo: string[] = [];
+
+    const recoveryAdapter = new SupabaseGoTrueAuthConsumerAdapter({
+      supabaseUrl: 'https://project.supabase.co',
+      supabaseAnonKey: 'anon-key-rec',
+      supabaseServiceRoleKey: 'service-key-rec',
+      supabaseJwtSecret: 'gotrue-external-jwt-secret-min-32-chars!!',
+      publicCallbackUrl: 'http://localhost:3000/auth/callback',
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const urlStr = String(input);
+        if (urlStr.includes('/rest/v1/accounts')) {
+          if (urlStr.includes('google-only')) {
+            return new Response(
+              JSON.stringify([{ id: '1', status: 'active', auth_providers: ['google'] }]),
+              { status: 200 },
+            );
+          }
+          if (urlStr.includes('email-user')) {
+            return new Response(
+              JSON.stringify([{ id: '2', status: 'active', auth_providers: ['email'] }]),
+              { status: 200 },
+            );
+          }
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        if (urlStr.includes('/auth/v1/recover')) {
+          if (recoverMode === 'fail') {
+            return new Response(JSON.stringify({ error: 'smtp_down' }), { status: 500 });
+          }
+          const body = JSON.parse(String(init?.body ?? '{}')) as { email?: string };
+          if (body.email) dispatchedTo.push(body.email);
+          return new Response(JSON.stringify({}), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      }) as typeof fetch,
+    });
+
+    // Google-only blocked (OBS-38), anti-enumeration 202, zero /auth/v1/recover call
+    const googleRec = await recoveryAdapter.requestRecovery({ email: 'google-only@arka.test' });
+    expect(googleRec.status).toBe(202);
+    expect(dispatchedTo).toHaveLength(0);
+
+    // Email+password dispatches real /auth/v1/recover and returns 202
+    const emailRec = await recoveryAdapter.requestRecovery({ email: 'email-user@arka.test' });
+    expect(emailRec.status).toBe(202);
+    expect(dispatchedTo).toEqual(['email-user@arka.test']);
+
+    // If GoTrue /auth/v1/recover fails in production, NEVER pretend email was dispatched!
+    recoverMode = 'fail';
+    const failedRec = await recoveryAdapter.requestRecovery({ email: 'email-user@arka.test' });
+    expect(failedRec.ok).toBe(false);
+    expect(failedRec.status).toBe(503);
+    expect(failedRec.error).toBe('GOTRUE_RECOVERY_DISPATCH_FAILED');
   });
 });

@@ -41,9 +41,10 @@ export function getStage2RuntimeConfig(): Stage2RuntimeConfig {
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim() || null;
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || null;
   const envJwtSecret = process.env.SUPABASE_JWT_SECRET?.trim() || null;
+  const internalJwtSecret = process.env.ARKA_INTERNAL_JWT_SECRET?.trim() || null;
   const configuredAdminPasscode = process.env.ADMIN_BOOTSTRAP_PASSCODE?.trim() || null;
 
-  let jwtSecret = envJwtSecret;
+  let jwtSecret = internalJwtSecret ?? envJwtSecret;
   if (!jwtSecret) {
     if (!ephemeralRuntimeJwtSecret) {
       ephemeralRuntimeJwtSecret = crypto.randomBytes(32).toString('hex');

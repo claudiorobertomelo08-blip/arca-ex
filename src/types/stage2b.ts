@@ -195,6 +195,7 @@ export interface ConsumerAuthResult {
   outcome:
     | 'authenticated'
     | 'verification_required'
+    | 'redirect_required'
     | 'anti_enumeration_accepted'
     | 'denied'
     | 'error';
@@ -203,6 +204,12 @@ export interface ConsumerAuthResult {
   account?: ConsumerAccountSnapshot;
   accessToken?: string;
   expiresInSeconds?: number;
+  /** External GoTrue authorize URL returned ONLY on OAuth PKCE initiation */
+  authorizeUrl?: string;
+  /** Set-Cookie token for sealed HttpOnly ark_oauth_state when OAuth PKCE starts */
+  sealedOAuthStateToken?: string;
+  /** Strictly true ONLY when running in isolated sandbox mode without external SMTP/OAuth */
+  sandboxSimulation?: boolean;
   /** Strictly for isolated sandbox callback confirmation when requireEmailVerification is true */
   sandboxVerificationCode?: string;
   /** Internal non-enumerating audit reason (MUST NOT be leaked in HTTP responses) */

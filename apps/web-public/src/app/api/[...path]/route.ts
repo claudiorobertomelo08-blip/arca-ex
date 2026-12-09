@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SlidingWindowRateLimiter } from '../../../../../../supabase/functions/_shared/security.ts';
+import { resolveConsumerAuthRuntime } from '../../../../../../src/server/stage2b/authConsumerAdapter.ts';
 import { getPublicStage2bDb } from '../../../../../../src/server/stage2b/publicQueries.ts';
 import {
   getSharedStage2bNonceStore,
@@ -35,11 +36,24 @@ async function dispatch(req: NextRequest): Promise<Response> {
     );
   }
 
+  const runtime = resolveConsumerAuthRuntime();
+  if (runtime.sandboxForbiddenInProduction) {
+    return NextResponse.json(
+      {
+        error: 'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+        message: 'Modo sandbox isolado é estritamente proibido em ambiente de produção.',
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   const db = await getPublicStage2bDb();
   return handleStage2bRequest(req, {
     db,
     rateLimiter: sharedRateLimiter,
     nonceStore: getSharedStage2bNonceStore(),
+    consumerAuthMode: runtime.mode,
+    preferRemoteGoTrue: runtime.mode === 'supabase_gotrue',
   });
 }
 

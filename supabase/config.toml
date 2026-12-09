@@ -17,11 +17,11 @@ major_version = 15
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
-# Bloco B4 (DEP-06 / D2B-01 / Estrutura 1A): callback exclusivo do portal público (nunca admin/soberano)
+# Bloco B4 (DEP-06 / D2B-01 / Estrutura 1A): callback exclusivo do portal público (nunca admin/soberano).
+# URL pública definitiva deve ser configurada via variável de ambiente/Dashboard após definição oficial de domínio pelo fundador.
 additional_redirect_urls = [
   "http://localhost:3000/auth/callback",
-  "http://127.0.0.1:3000/auth/callback",
-  "https://arkaex.org/auth/callback"
+  "http://127.0.0.1:3000/auth/callback"
 ]
 enable_signup = true
 enable_anonymous_sign_ins = false

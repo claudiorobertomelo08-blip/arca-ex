@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { ConsumerAuthClient } from '../../components/auth/ConsumerAuthClient.tsx';
-import { resolveSanitizedOriginForPage } from '../../lib/authOriginServer.ts';
+import {
+  getConsumerAuthUiRuntime,
+  resolveSanitizedOriginForPage,
+} from '../../lib/authOriginServer.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +20,13 @@ interface CadastroPageProps {
 export default async function CadastroPage({ searchParams }: CadastroPageProps) {
   const params = searchParams ? await searchParams : {};
   const originSummary = await resolveSanitizedOriginForPage(params.origin);
+  const { sandboxModeEnabled } = getConsumerAuthUiRuntime();
 
-  return <ConsumerAuthClient mode="signup" originSummary={originSummary} />;
+  return (
+    <ConsumerAuthClient
+      mode="signup"
+      originSummary={originSummary}
+      sandboxModeEnabled={sandboxModeEnabled}
+    />
+  );
 }

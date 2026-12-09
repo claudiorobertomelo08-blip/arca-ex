@@ -3,25 +3,30 @@
 // Supports:
 //   - Production contract: Supabase GoTrue / Auth API adapter (env-configured)
 //   - Isolated sandbox adapter: PGlite + auth.users/identities + 000200 triggers
+//     (STRICTLY dev/test only — NEVER permitted when NODE_ENV=production)
 // Enforces:
+//   - Fail-closed 503 when production GoTrue or secrets are missing
+//   - PKCE S256 + sealed ark_oauth_state + /auth/v1/user verification on GoTrue OAuth
 //   - 1:1 identity convergence in public.accounts (person_ref preserved)
 //   - OBS-38 (Google-only accounts NEVER get/reset a parallel local password)
-//   - capability: 'web_consumer' & aud: 'arka_web_consumer' strictly
+//   - capability: 'web_consumer' & aud: 'arka_web_consumer' strictly (internal JWT)
 //   - Zero silent church_memberships creation
 //   - Cryptographic ark_origin_ctx preservation + strict anti-Open-Redirect
-//   - Single-instance InviteStateNonceStore limitation explicitly documented
 // ============================================================================
 
 import crypto from 'node:crypto';
 import {
   InviteStateNonceStore,
   constantTimeEqual,
+  generatePkcePair,
   getInviteServerSecrets,
   redactInviteSecrets,
   sanitizeAuditMetadata,
   sealInviteStateEnvelope,
+  sealOAuthStateEnvelope,
   signHs256Jwt,
   verifyAndUnsealInviteStateEnvelope,
+  verifyExternalSupabaseJwt,
   type InviteServerSecrets,
   type PreservedInviteStatePayload,
 } from '../../../supabase/functions/_shared/security.ts';
@@ -48,6 +53,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const CHURCH_SLUG_REGEX = /^[a-z0-9][a-z0-9-]{0,126}[a-z0-9]?$/;
 
 export const ARK_ORIGIN_COOKIE_NAME = 'ark_origin_ctx';
+export const ARK_OAUTH_STATE_COOKIE_NAME = 'ark_oauth_state';
 export const ARK_CONSUMER_SESSION_COOKIE_NAME = 'ark_consumer_session';
 
 export const GENERIC_RECOVERY_MESSAGE =
@@ -55,6 +61,15 @@ export const GENERIC_RECOVERY_MESSAGE =
 
 export const GENERIC_ANTI_ENUMERATION_SIGNUP_MESSAGE =
   'Se o endereço informado puder ser cadastrado, as instruções de acesso foram preparadas.';
+
+export interface ConsumerAuthRuntimeResolution {
+  mode: AuthConsumerMode;
+  nodeEnv: string;
+  sandboxAllowed: boolean;
+  sandboxRequestedExplicitly: boolean;
+  sandboxForbiddenInProduction: boolean;
+  gotrueConfigured: boolean;
+}
 
 export interface AuthConsumerAdapter {
   readonly mode: AuthConsumerMode;
@@ -75,6 +90,35 @@ function normalizeEmail(raw: string): string {
 
 function isValidEmail(raw: string): boolean {
   return raw.length >= 5 && raw.length <= 254 && EMAIL_REGEX.test(raw);
+}
+
+function resolveConfiguredPublicCallbackUrl(explicitUrl?: string): string | null {
+  const direct = (explicitUrl ?? process.env.ARKA_PUBLIC_CALLBACK_URL ?? '').trim();
+  if (direct) {
+    try {
+      const parsed = new URL(direct);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  const origin = (process.env.ARKA_PUBLIC_ORIGIN ?? '').trim();
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return `${parsed.origin.replace(/\/+$/, '')}/auth/callback`;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 async function signSandboxVerificationCode(
@@ -118,7 +162,7 @@ async function verifySandboxVerificationCode(
   return { accountId: accountId.toLowerCase() };
 }
 
-async function issueConsumerSessionJwt(
+export async function issueConsumerSessionJwt(
   accountId: string,
   emailVerified: boolean,
   config: Stage2RuntimeConfig,
@@ -171,8 +215,171 @@ async function writeSafeConsumerAudit(
     .catch(() => {});
 }
 
+async function convergeVerifiedGoogleIdentityInDb(
+  db: Stage2Db,
+  params: {
+    providerUserId: string;
+    email: string;
+    providerSubject: string;
+    displayName?: string;
+    mode: AuthConsumerMode;
+    productionAuthReady: boolean;
+  },
+): Promise<
+  | { ok: true; account: ConsumerAccountSnapshot; isNewOrAttached: boolean }
+  | { ok: false; result: ConsumerAuthResult }
+> {
+  const email = normalizeEmail(params.email);
+  const existing = await db.asService(async (q) => {
+    const rows = await q<{
+      id: string;
+      person_ref: string;
+      status: string;
+      deleted_at: string | null;
+      is_sovereign_admin: boolean;
+    }>(
+      `SELECT id::text, person_ref::text, status::text, deleted_at::text, is_sovereign_admin
+       FROM public.accounts
+       WHERE (id = $1::uuid OR lower(auth_email) = $2::text)
+         AND deleted_at IS NULL
+         AND status <> 'closed'
+       ORDER BY CASE WHEN id = $1::uuid THEN 0 ELSE 1 END
+       LIMIT 1`,
+      [params.providerUserId, email],
+    );
+    return rows[0] ?? null;
+  });
+
+  if (existing) {
+    if (existing.is_sovereign_admin) {
+      await writeSafeConsumerAudit(db, {
+        actorAccountId: existing.id,
+        eventType: 'auth_sovereign_blocked_on_consumer_surface',
+        resourceType: 'accounts',
+        resourceId: existing.id,
+        outcome: 'denied',
+        metadata: { surface: 'web_public', provider: 'google' },
+      });
+      return {
+        ok: false,
+        result: {
+          ok: false,
+          status: 403,
+          mode: params.mode,
+          productionAuthReady: params.productionAuthReady,
+          outcome: 'denied',
+          error: 'FORBIDDEN_SOVEREIGN_ON_PUBLIC_WEB',
+          message: 'Contas soberanas operam exclusivamente no domínio administrativo separado.',
+        },
+      };
+    }
+
+    if (existing.status === 'suspended_temporary' || existing.status === 'suspended_permanent') {
+      return {
+        ok: false,
+        result: {
+          ok: false,
+          status: 403,
+          mode: params.mode,
+          productionAuthReady: params.productionAuthReady,
+          outcome: 'denied',
+          error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED',
+          message: 'Conta suspensa ou indisponível.',
+        },
+      };
+    }
+  }
+
+  const targetUserId = existing?.id ?? params.providerUserId;
+  const displayName =
+    typeof params.displayName === 'string' && params.displayName.trim().length > 0
+      ? params.displayName.trim().slice(0, 120)
+      : email.split('@')[0];
+
+  const converged = await db.asService(async (q) => {
+    if (!existing) {
+      await q(
+        `INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data)
+         VALUES ($1::uuid, $2::text, now(), $3::jsonb)
+         ON CONFLICT (id) DO UPDATE
+           SET email_confirmed_at = COALESCE(auth.users.email_confirmed_at, now())`,
+        [targetUserId, email, JSON.stringify({ provider: 'google', providers: ['google'] })],
+      );
+      await q(
+        `INSERT INTO public.public_profiles (account_id, display_name)
+         VALUES ($1::uuid, $2::text)
+         ON CONFLICT (account_id) DO NOTHING`,
+        [targetUserId, displayName],
+      );
+    } else {
+      await q(
+        `UPDATE auth.users
+         SET email_confirmed_at = COALESCE(email_confirmed_at, now())
+         WHERE id = $1::uuid`,
+        [targetUserId],
+      );
+    }
+
+    // Attaching google identity triggers 000200 trg_auth_identities_sync_account,
+    // converging 1:1 on public.accounts with the SAME immutable person_ref
+    // and ZERO church_memberships inserts.
+    await q(
+      `INSERT INTO auth.identities (user_id, provider, provider_id, identity_data)
+       VALUES ($1::uuid, 'google', $2::text, $3::jsonb)
+       ON CONFLICT (user_id, provider) DO UPDATE
+         SET provider_id = EXCLUDED.provider_id,
+             identity_data = EXCLUDED.identity_data`,
+      [
+        targetUserId,
+        params.providerSubject,
+        JSON.stringify({ email, email_verified: true, sub: params.providerSubject }),
+      ],
+    );
+
+    const rows = await q<{
+      id: string;
+      person_ref: string;
+      auth_email: string;
+      status: string;
+      auth_providers: Array<'email' | 'google'>;
+      email_verified_at: string | null;
+    }>(
+      `SELECT id::text, person_ref::text, auth_email, status::text, auth_providers, email_verified_at::text
+       FROM public.accounts WHERE id = $1::uuid`,
+      [targetUserId],
+    );
+    return rows[0];
+  });
+
+  await writeSafeConsumerAudit(db, {
+    actorAccountId: converged.id,
+    eventType: existing ? 'auth_consumer_oauth_converged' : 'auth_consumer_oauth_created',
+    resourceType: 'accounts',
+    resourceId: converged.id,
+    outcome: 'allowed',
+    metadata: {
+      provider: 'google',
+      converged_1_to_1: Boolean(existing),
+      memberships_created: 0,
+    },
+  });
+
+  return {
+    ok: true,
+    isNewOrAttached: Boolean(existing),
+    account: {
+      id: converged.id,
+      personRef: converged.person_ref,
+      email: converged.auth_email,
+      status: converged.status,
+      authProviders: converged.auth_providers,
+      emailVerified: Boolean(converged.email_verified_at),
+    },
+  };
+}
+
 // ============================================================================
-// 1. Isolated PGlite Consumer Auth Adapter (Sandbox Build Only)
+// 1. Isolated PGlite Consumer Auth Adapter (Sandbox Build / Test ONLY)
 // ============================================================================
 
 export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
@@ -181,8 +388,13 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
 
   private readonly db: Stage2Db;
   private readonly config: Stage2RuntimeConfig;
+  private readonly nodeEnv: string;
 
-  constructor(db: Stage2Db, config?: Stage2RuntimeConfig) {
+  constructor(db: Stage2Db, config?: Stage2RuntimeConfig, opts?: { nodeEnv?: string }) {
+    this.nodeEnv = (opts?.nodeEnv ?? process.env.NODE_ENV ?? 'development').trim().toLowerCase();
+    if (this.nodeEnv === 'production') {
+      throw new Error('SANDBOX_FORBIDDEN_IN_PRODUCTION');
+    }
     this.db = db;
     this.config = config ?? getStage2RuntimeConfig();
   }
@@ -264,6 +476,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
         productionAuthReady: false,
         outcome: 'anti_enumeration_accepted',
         message: GENERIC_ANTI_ENUMERATION_SIGNUP_MESSAGE,
+        sandboxSimulation: true,
         internalReason: isGoogleOnly
           ? 'obs38_google_only_no_parallel_password'
           : 'duplicate_email_anti_enumeration',
@@ -329,6 +542,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
         provider: 'email',
         verification_pending: requireVerification,
         memberships_created: 0,
+        sandbox: true,
       },
     });
 
@@ -356,8 +570,9 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
         mode: this.mode,
         productionAuthReady: false,
         outcome: 'verification_required',
-        message: 'Conta criada. Confirme o e-mail para ativar sua sessão.',
+        message: 'Conta criada no sandbox isolado. Confirme o e-mail simulado para ativar sua sessão.',
         account: snapshot,
+        sandboxSimulation: true,
         sandboxVerificationCode,
       };
     }
@@ -373,6 +588,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       account: snapshot,
       accessToken: jwt.accessToken,
       expiresInSeconds: jwt.expiresInSeconds,
+      sandboxSimulation: true,
     };
   }
 
@@ -450,7 +666,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       mode: this.mode,
       productionAuthReady: false,
       outcome: 'authenticated',
-      message: 'E-mail confirmado com sucesso.',
+      message: 'E-mail confirmado com sucesso (sandbox).',
       account: {
         id: updated.id,
         personRef: updated.person_ref,
@@ -461,6 +677,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       },
       accessToken: jwt.accessToken,
       expiresInSeconds: jwt.expiresInSeconds,
+      sandboxSimulation: true,
     };
   }
 
@@ -630,6 +847,19 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
   }
 
   public async authenticateWithGoogleOAuth(input: ConsumerOAuthInput): Promise<ConsumerAuthResult> {
+    // Double defense-in-depth: never execute simulated OAuth if runtime switches to production
+    if ((process.env.NODE_ENV ?? 'development').trim().toLowerCase() === 'production') {
+      return {
+        ok: false,
+        status: 403,
+        mode: this.mode,
+        productionAuthReady: false,
+        outcome: 'denied',
+        error: 'SANDBOX_OAUTH_FORBIDDEN_OUTSIDE_SANDBOX',
+        message: 'Simulação Google OAuth proibida fora de sandbox isolado.',
+      };
+    }
+
     const nowMs = input.nowMs ?? Date.now();
     const email = normalizeEmail(input.email || '');
     const providerSubject = (input.providerSubject || '').trim();
@@ -665,140 +895,40 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    const displayName =
-      typeof input.displayName === 'string' && input.displayName.trim().length > 0
-        ? input.displayName.trim().slice(0, 120)
-        : email.split('@')[0];
-
     const existing = await this.db.asService(async (q) => {
-      const rows = await q<{
-        id: string;
-        person_ref: string;
-        status: string;
-        deleted_at: string | null;
-        is_sovereign_admin: boolean;
-      }>(
-        `SELECT id::text, person_ref::text, status::text, deleted_at::text, is_sovereign_admin
-         FROM public.accounts
-         WHERE lower(auth_email) = $1
-           AND deleted_at IS NULL
-           AND status <> 'closed'
-         LIMIT 1`,
+      const rows = await q<{ id: string }>(
+        `SELECT id::text FROM public.accounts
+         WHERE lower(auth_email) = $1 AND deleted_at IS NULL AND status <> 'closed' LIMIT 1`,
         [email],
       );
       return rows[0] ?? null;
     });
 
-    if (existing) {
-      if (existing.is_sovereign_admin) {
-        return {
-          ok: false,
-          status: 403,
-          mode: this.mode,
-          productionAuthReady: false,
-          outcome: 'denied',
-          error: 'FORBIDDEN_SOVEREIGN_ON_PUBLIC_WEB',
-          message: 'Contas soberanas operam exclusivamente no domínio administrativo separado.',
-        };
-      }
-      if (existing.status === 'suspended_temporary' || existing.status === 'suspended_permanent') {
-        return {
-          ok: false,
-          status: 403,
-          mode: this.mode,
-          productionAuthReady: false,
-          outcome: 'denied',
-          error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED',
-          message: 'Conta suspensa ou indisponível.',
-        };
-      }
+    const converged = await convergeVerifiedGoogleIdentityInDb(this.db, {
+      providerUserId: existing?.id ?? crypto.randomUUID(),
+      email,
+      providerSubject,
+      displayName: input.displayName,
+      mode: this.mode,
+      productionAuthReady: false,
+    });
+
+    if (!converged.ok) {
+      return converged.result;
     }
 
-    const userId = existing?.id ?? crypto.randomUUID();
-
-    const converged = await this.db.asService(async (q) => {
-      if (!existing) {
-        await q(
-          `INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data)
-           VALUES ($1::uuid, $2::text, now(), $3::jsonb)`,
-          [userId, email, JSON.stringify({ provider: 'google', providers: ['google'] })],
-        );
-        await q(
-          `INSERT INTO public.public_profiles (account_id, display_name)
-           VALUES ($1::uuid, $2::text)
-           ON CONFLICT (account_id) DO NOTHING`,
-          [userId, displayName],
-        );
-      } else {
-        await q(
-          `UPDATE auth.users
-           SET email_confirmed_at = COALESCE(email_confirmed_at, now())
-           WHERE id = $1::uuid`,
-          [userId],
-        );
-      }
-
-      // Attaching google identity triggers 000200 trg_auth_identities_sync_account,
-      // converging 1:1 on public.accounts with the SAME immutable person_ref
-      await q(
-        `INSERT INTO auth.identities (user_id, provider, provider_id, identity_data)
-         VALUES ($1::uuid, 'google', $2::text, $3::jsonb)
-         ON CONFLICT (user_id, provider) DO UPDATE
-           SET provider_id = EXCLUDED.provider_id,
-               identity_data = EXCLUDED.identity_data`,
-        [
-          userId,
-          providerSubject,
-          JSON.stringify({ email, email_verified: true, sub: providerSubject }),
-        ],
-      );
-
-      const rows = await q<{
-        id: string;
-        person_ref: string;
-        auth_email: string;
-        status: string;
-        auth_providers: Array<'email' | 'google'>;
-        email_verified_at: string | null;
-      }>(
-        `SELECT id::text, person_ref::text, auth_email, status::text, auth_providers, email_verified_at::text
-         FROM public.accounts WHERE id = $1::uuid`,
-        [userId],
-      );
-      return rows[0];
-    });
-
-    const jwt = await issueConsumerSessionJwt(converged.id, true, this.config, nowMs);
-    await writeSafeConsumerAudit(this.db, {
-      actorAccountId: converged.id,
-      eventType: existing ? 'auth_consumer_oauth_converged' : 'auth_consumer_oauth_created',
-      resourceType: 'accounts',
-      resourceId: converged.id,
-      outcome: 'allowed',
-      metadata: {
-        provider: 'google',
-        converged_1_to_1: Boolean(existing),
-        memberships_created: 0,
-      },
-    });
-
+    const jwt = await issueConsumerSessionJwt(converged.account.id, true, this.config, nowMs);
     return {
       ok: true,
       status: 200,
       mode: this.mode,
       productionAuthReady: false,
       outcome: 'authenticated',
-      message: 'Autenticação com Google concluída.',
-      account: {
-        id: converged.id,
-        personRef: converged.person_ref,
-        email: converged.auth_email,
-        status: converged.status,
-        authProviders: converged.auth_providers,
-        emailVerified: Boolean(converged.email_verified_at),
-      },
+      message: 'Autenticação Google simulada concluída (apenas sandbox isolado).',
+      account: converged.account,
       accessToken: jwt.accessToken,
       expiresInSeconds: jwt.expiresInSeconds,
+      sandboxSimulation: true,
     };
   }
 
@@ -840,7 +970,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
         eventType: 'auth_recovery_requested',
         resourceType: 'accounts',
         outcome: 'allowed',
-        metadata: { outcome_bucket: 'generic_accepted' },
+        metadata: { outcome_bucket: 'generic_accepted', sandbox_no_smtp: true },
       });
       return {
         ok: true,
@@ -849,6 +979,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
         productionAuthReady: false,
         outcome: 'anti_enumeration_accepted',
         message: GENERIC_RECOVERY_MESSAGE,
+        sandboxSimulation: true,
         internalReason: 'unknown_or_inactive_account',
       };
     }
@@ -875,6 +1006,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
         productionAuthReady: false,
         outcome: 'anti_enumeration_accepted',
         message: GENERIC_RECOVERY_MESSAGE,
+        sandboxSimulation: true,
         internalReason: 'obs38_google_only_blocked_parallel_password',
       };
     }
@@ -885,7 +1017,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       resourceType: 'accounts',
       resourceId: account.id,
       outcome: 'allowed',
-      metadata: { obs: 'OBS-38', role_transfer: false },
+      metadata: { obs: 'OBS-38', role_transfer: false, sandbox_simulated_no_smtp: true },
     });
 
     return {
@@ -895,22 +1027,27 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       productionAuthReady: false,
       outcome: 'anti_enumeration_accepted',
       message: GENERIC_RECOVERY_MESSAGE,
-      internalReason: 'recovery_dispatched',
+      sandboxSimulation: true,
+      internalReason: 'sandbox_simulated_no_smtp',
     };
   }
 }
 
 // ============================================================================
-// 2. Production GoTrue / Supabase Auth Consumer Adapter Contract
-//    (Wired via env vars; NEVER stores hardcoded secrets or calls remote in sandbox)
+// 2. Production GoTrue / Supabase Auth Consumer Adapter
+//    (Wired via env vars; fail-closed 503 when unconfigured; PKCE S256 OAuth)
 // ============================================================================
 
 export interface SupabaseGoTrueAdapterOptions {
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   supabaseServiceRoleKey?: string;
+  supabaseJwtSecret?: string;
   publicCallbackUrl?: string;
   fetchImpl?: typeof fetch;
+  db?: Stage2Db;
+  config?: Stage2RuntimeConfig;
+  sandboxForbiddenInProduction?: boolean;
 }
 
 export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
@@ -920,8 +1057,12 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
   private readonly supabaseUrl: string | null;
   private readonly supabaseAnonKey: string | null;
   private readonly supabaseServiceRoleKey: string | null;
+  private readonly supabaseJwtSecret: string | null;
   private readonly publicCallbackUrl: string | null;
   private readonly fetchImpl: typeof fetch;
+  private readonly db?: Stage2Db;
+  private readonly config: Stage2RuntimeConfig;
+  private readonly sandboxForbiddenInProduction: boolean;
 
   constructor(opts: SupabaseGoTrueAdapterOptions = {}) {
     this.supabaseUrl = (opts.supabaseUrl ?? process.env.SUPABASE_URL ?? '').trim() || null;
@@ -929,54 +1070,373 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       (opts.supabaseAnonKey ?? process.env.SUPABASE_ANON_KEY ?? '').trim() || null;
     this.supabaseServiceRoleKey =
       (opts.supabaseServiceRoleKey ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim() || null;
-    const origin = (process.env.ARKA_PUBLIC_ORIGIN ?? '').trim();
-    this.publicCallbackUrl =
-      (opts.publicCallbackUrl ?? (origin ? `${origin.replace(/\/+$/, '')}/auth/callback` : '')).trim() ||
-      null;
+    this.supabaseJwtSecret =
+      (opts.supabaseJwtSecret ?? process.env.SUPABASE_JWT_SECRET ?? '').trim() || null;
+    this.publicCallbackUrl = resolveConfiguredPublicCallbackUrl(opts.publicCallbackUrl);
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.db = opts.db;
+    this.config = opts.config ?? getStage2RuntimeConfig();
+    this.sandboxForbiddenInProduction = opts.sandboxForbiddenInProduction === true;
+
     this.productionAuthReady = Boolean(
-      this.supabaseUrl && this.supabaseAnonKey && this.publicCallbackUrl,
+      !this.sandboxForbiddenInProduction &&
+        this.supabaseUrl &&
+        this.supabaseAnonKey &&
+        this.supabaseServiceRoleKey &&
+        this.supabaseJwtSecret &&
+        this.publicCallbackUrl,
     );
   }
 
   private assertConfigured(): {
     baseUrl: string;
     anonKey: string;
+    serviceRoleKey: string;
+    jwtSecret: string;
     callbackUrl: string;
   } {
-    if (!this.supabaseUrl || !this.supabaseAnonKey || !this.publicCallbackUrl) {
+    if (this.sandboxForbiddenInProduction) {
+      throw new Error('SANDBOX_FORBIDDEN_IN_PRODUCTION');
+    }
+    if (
+      !this.supabaseUrl ||
+      !this.supabaseAnonKey ||
+      !this.supabaseServiceRoleKey ||
+      !this.supabaseJwtSecret ||
+      !this.publicCallbackUrl
+    ) {
       throw new Error('SUPABASE_GOTRUE_NOT_CONFIGURED');
     }
     return {
       baseUrl: this.supabaseUrl.replace(/\/+$/, ''),
       anonKey: this.supabaseAnonKey,
+      serviceRoleKey: this.supabaseServiceRoleKey,
+      jwtSecret: this.supabaseJwtSecret,
       callbackUrl: this.publicCallbackUrl,
     };
   }
 
-  public buildGoogleOAuthAuthorizeUrl(): string {
-    const { baseUrl, callbackUrl } = this.assertConfigured();
-    const params = new URLSearchParams({
-      provider: 'google',
-      redirect_to: callbackUrl,
-    });
-    return `${baseUrl}/auth/v1/authorize?${params.toString()}`;
-  }
-
-  public async signupWithEmail(input: ConsumerSignupInput): Promise<ConsumerAuthResult> {
-    let cfg: ReturnType<SupabaseGoTrueAuthConsumerAdapter['assertConfigured']>;
-    try {
-      cfg = this.assertConfigured();
-    } catch {
+  private failClosedResult(err: unknown): ConsumerAuthResult {
+    const code = err instanceof Error ? err.message : 'SUPABASE_GOTRUE_NOT_CONFIGURED';
+    if (code === 'SANDBOX_FORBIDDEN_IN_PRODUCTION') {
       return {
         ok: false,
         status: 503,
         mode: this.mode,
         productionAuthReady: false,
         outcome: 'error',
-        error: 'SUPABASE_GOTRUE_NOT_CONFIGURED',
-        message: 'Provedor Supabase GoTrue não configurado neste ambiente.',
+        error: 'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+        message: 'Modo sandbox isolado é estritamente proibido em ambiente de produção.',
       };
+    }
+    return {
+      ok: false,
+      status: 503,
+      mode: this.mode,
+      productionAuthReady: false,
+      outcome: 'error',
+      error: 'SUPABASE_GOTRUE_NOT_CONFIGURED',
+      message: 'Provedor Supabase GoTrue não configurado neste ambiente.',
+    };
+  }
+
+  public async startGoogleOAuth(params: {
+    authStateSecret: string;
+    nowMs?: number;
+    ttlMs?: number;
+  }): Promise<ConsumerAuthResult> {
+    let cfg: ReturnType<SupabaseGoTrueAuthConsumerAdapter['assertConfigured']>;
+    try {
+      cfg = this.assertConfigured();
+    } catch (err) {
+      return this.failClosedResult(err);
+    }
+
+    const { state, codeVerifier, codeChallenge, codeChallengeMethod } = await generatePkcePair();
+    const { sealedToken } = await sealOAuthStateEnvelope(
+      {
+        state,
+        codeVerifier,
+        redirectUri: cfg.callbackUrl,
+        nowMs: params.nowMs,
+        ttlMs: params.ttlMs ?? 10 * 60_000,
+      },
+      params.authStateSecret,
+    );
+
+    const query = new URLSearchParams({
+      provider: 'google',
+      redirect_to: cfg.callbackUrl,
+      code_challenge: codeChallenge,
+      code_challenge_method: codeChallengeMethod,
+      state,
+    });
+
+    return {
+      ok: true,
+      status: 200,
+      mode: this.mode,
+      productionAuthReady: this.productionAuthReady,
+      outcome: 'redirect_required',
+      message: 'Redirecionamento para provedor Google OAuth preparado.',
+      authorizeUrl: `${cfg.baseUrl}/auth/v1/authorize?${query.toString()}`,
+      sealedOAuthStateToken: sealedToken,
+    };
+  }
+
+  public async exchangeOAuthCodeAndVerify(params: {
+    code: string;
+    codeVerifier: string;
+    db?: Stage2Db;
+    config?: Stage2RuntimeConfig;
+    nowMs?: number;
+  }): Promise<ConsumerAuthResult> {
+    let cfg: ReturnType<SupabaseGoTrueAuthConsumerAdapter['assertConfigured']>;
+    try {
+      cfg = this.assertConfigured();
+    } catch (err) {
+      return this.failClosedResult(err);
+    }
+
+    const nowMs = params.nowMs ?? Date.now();
+    const effectiveConfig = params.config ?? this.config;
+    const effectiveDb = params.db ?? this.db;
+
+    let tokenRes: Response;
+    try {
+      tokenRes = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/token?grant_type=pkce`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          auth_code: params.code,
+          code_verifier: params.codeVerifier,
+        }),
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_TOKEN_EXCHANGE_UNAVAILABLE',
+        message: 'Falha ao comunicar com o provedor de autenticação.',
+      };
+    }
+
+    if (!tokenRes.ok) {
+      return {
+        ok: false,
+        status: 401,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'OAUTH_PKCE_EXCHANGE_FAILED',
+        message: 'Código de autorização OAuth inválido ou expirado.',
+      };
+    }
+
+    const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+    };
+
+    if (!tokenJson.access_token || typeof tokenJson.access_token !== 'string') {
+      return {
+        ok: false,
+        status: 502,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_INVALID_TOKEN_RESPONSE',
+        message: 'Resposta inválida do provedor de autenticação.',
+      };
+    }
+
+    // Step 1: Verify GoTrue access_token cryptographic signature + audience + expiry
+    let tokenClaims: Awaited<ReturnType<typeof verifyExternalSupabaseJwt>>;
+    try {
+      tokenClaims = await verifyExternalSupabaseJwt(tokenJson.access_token, cfg.jwtSecret, {
+        nowSeconds: Math.floor(nowMs / 1000),
+        expectedIssuerPrefix: cfg.baseUrl,
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        status: 401,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: err instanceof Error ? err.message : 'GOTRUE_INVALID_JWT_SIGNATURE',
+        message: 'Token externo do provedor inválido ou com assinatura não confiável.',
+      };
+    }
+
+    // Step 2: Authoritatively verify provider identity via GoTrue GET /auth/v1/user
+    let userRes: Response;
+    try {
+      userRes = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/user`, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${tokenJson.access_token}`,
+        },
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_USER_VERIFICATION_UNAVAILABLE',
+        message: 'Não foi possível validar a identidade junto ao provedor.',
+      };
+    }
+
+    if (!userRes.ok) {
+      return {
+        ok: false,
+        status: 401,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'GOTRUE_USER_VERIFICATION_FAILED',
+        message: 'Identidade OAuth rejeitada pelo provedor.',
+      };
+    }
+
+    const providerUser = (await userRes.json().catch(() => ({}))) as {
+      id?: string;
+      email?: string;
+      email_confirmed_at?: string | null;
+      app_metadata?: { provider?: string; providers?: string[] };
+      user_metadata?: { email_verified?: boolean; sub?: string; full_name?: string; name?: string };
+      identities?: Array<{ provider?: string; id?: string; identity_id?: string }>;
+    };
+
+    if (!providerUser.id || !UUID_REGEX.test(providerUser.id)) {
+      return {
+        ok: false,
+        status: 401,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'GOTRUE_INVALID_USER_ID',
+        message: 'Identidade do provedor inválida.',
+      };
+    }
+
+    // Reject if /auth/v1/user subject diverges from verified token sub
+    if (!constantTimeEqual(providerUser.id.toLowerCase(), tokenClaims.sub.toLowerCase())) {
+      return {
+        ok: false,
+        status: 403,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'OAUTH_USER_SUBJECT_MISMATCH',
+        message: 'Divergência de titularidade entre token e provedor OAuth.',
+      };
+    }
+
+    const email = normalizeEmail(providerUser.email || '');
+    const emailVerified =
+      Boolean(providerUser.email_confirmed_at) || providerUser.user_metadata?.email_verified === true;
+    if (!isValidEmail(email) || !emailVerified) {
+      return {
+        ok: false,
+        status: 403,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'UNVERIFIED_OAUTH_EMAIL_BLOCKED',
+        message: 'A conta Google precisa possuir e-mail verificado.',
+      };
+    }
+
+    const hasGoogleProvider =
+      providerUser.app_metadata?.provider === 'google' ||
+      (Array.isArray(providerUser.app_metadata?.providers) &&
+        providerUser.app_metadata.providers.includes('google')) ||
+      (Array.isArray(providerUser.identities) &&
+        providerUser.identities.some((ident) => ident.provider === 'google'));
+
+    if (!hasGoogleProvider) {
+      return {
+        ok: false,
+        status: 403,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'OAUTH_PROVIDER_MISMATCH',
+        message: 'Provedor OAuth não corresponde ao fluxo Google esperado.',
+      };
+    }
+
+    const providerSubject =
+      providerUser.identities?.find((ident) => ident.provider === 'google')?.id ||
+      providerUser.user_metadata?.sub ||
+      providerUser.id;
+    const displayName = providerUser.user_metadata?.full_name || providerUser.user_metadata?.name;
+
+    // Step 3: Converge 1:1 with public.accounts (person_ref), enforce sovereign/status checks
+    if (!effectiveDb) {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'ACCOUNT_CONVERGENCE_DB_UNAVAILABLE',
+        message: 'Serviço de convergência de contas indisponível.',
+      };
+    }
+
+    const converged = await convergeVerifiedGoogleIdentityInDb(effectiveDb, {
+      providerUserId: providerUser.id,
+      email,
+      providerSubject,
+      displayName,
+      mode: this.mode,
+      productionAuthReady: this.productionAuthReady,
+    });
+
+    if (!converged.ok) {
+      return converged.result;
+    }
+
+    // Step 4: Issue ARKA internal web_consumer session JWT (NEVER raw external GoTrue token)
+    const internalJwt = await issueConsumerSessionJwt(
+      converged.account.id,
+      true,
+      effectiveConfig,
+      nowMs,
+      tokenJson.expires_in ?? 3600,
+    );
+
+    return {
+      ok: true,
+      status: 200,
+      mode: this.mode,
+      productionAuthReady: this.productionAuthReady,
+      outcome: 'authenticated',
+      message: 'Autenticação Google concluída com segurança.',
+      account: converged.account,
+      accessToken: internalJwt.accessToken,
+      expiresInSeconds: internalJwt.expiresInSeconds,
+    };
+  }
+
+  public async signupWithEmail(input: ConsumerSignupInput): Promise<ConsumerAuthResult> {
+    let cfg: ReturnType<SupabaseGoTrueAuthConsumerAdapter['assertConfigured']>;
+    try {
+      cfg = this.assertConfigured();
+    } catch (err) {
+      return this.failClosedResult(err);
     }
 
     const email = normalizeEmail(input.email || '');
@@ -992,51 +1452,48 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    // OBS-38 pre-check if service role is configured: block parallel password for Google-only accounts
-    if (this.supabaseServiceRoleKey) {
-      const lookupRes = await this.fetchImpl(
+    // OBS-38 fail-closed pre-check: block parallel password for existing / Google-only accounts
+    let lookupRes: Response;
+    try {
+      lookupRes = await this.fetchImpl(
         `${cfg.baseUrl}/rest/v1/accounts?select=id,auth_providers&auth_email=eq.${encodeURIComponent(email)}&deleted_at=is.null&limit=1`,
         {
           method: 'GET',
           headers: {
-            apikey: this.supabaseServiceRoleKey,
-            Authorization: `Bearer ${this.supabaseServiceRoleKey}`,
+            apikey: cfg.serviceRoleKey,
+            Authorization: `Bearer ${cfg.serviceRoleKey}`,
           },
         },
       );
-      if (lookupRes.ok) {
-        const rows = (await lookupRes.json()) as Array<{ id: string; auth_providers: string[] }>;
-        const existing = rows[0];
-        if (existing) {
-          return {
-            ok: true,
-            status: 202,
-            mode: this.mode,
-            productionAuthReady: this.productionAuthReady,
-            outcome: 'anti_enumeration_accepted',
-            message: GENERIC_ANTI_ENUMERATION_SIGNUP_MESSAGE,
-          };
-        }
-      }
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'OBS38_ACCOUNT_LOOKUP_UNAVAILABLE',
+        message: 'Serviço de validação cadastral temporariamente indisponível.',
+      };
     }
 
-    const res = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/signup`, {
-      method: 'POST',
-      headers: {
-        apikey: cfg.anonKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        email,
-        password: input.password,
-        options: {
-          emailRedirectTo: cfg.callbackUrl,
-          data: input.displayName ? { display_name: input.displayName.trim() } : undefined,
-        },
-      }),
-    });
+    if (!lookupRes.ok) {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'OBS38_ACCOUNT_LOOKUP_UNAVAILABLE',
+        message: 'Serviço de validação cadastral temporariamente indisponível.',
+      };
+    }
 
-    if (!res.ok) {
+    const rows = (await lookupRes.json().catch(() => [])) as Array<{
+      id: string;
+      auth_providers: string[];
+    }>;
+    if (rows[0]) {
       return {
         ok: true,
         status: 202,
@@ -1044,6 +1501,47 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
         productionAuthReady: this.productionAuthReady,
         outcome: 'anti_enumeration_accepted',
         message: GENERIC_ANTI_ENUMERATION_SIGNUP_MESSAGE,
+      };
+    }
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/signup`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email,
+          password: input.password,
+          options: {
+            emailRedirectTo: cfg.callbackUrl,
+            data: input.displayName ? { display_name: input.displayName.trim() } : undefined,
+          },
+        }),
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_SIGNUP_UNAVAILABLE',
+        message: 'Provedor de autenticação temporariamente indisponível.',
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_SIGNUP_FAILED',
+        message: 'Não foi possível encaminhar o cadastro ao provedor de autenticação.',
       };
     }
 
@@ -1060,12 +1558,12 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
   public async confirmEmailVerification(): Promise<ConsumerAuthResult> {
     return {
       ok: false,
-      status: 501,
+      status: 403,
       mode: this.mode,
       productionAuthReady: this.productionAuthReady,
-      outcome: 'error',
-      error: 'GOTRUE_HANDLES_EMAIL_VERIFICATION_VIA_CODE_EXCHANGE',
-      message: 'A confirmação por e-mail em produção ocorre via troca PKCE no GoTrue.',
+      outcome: 'denied',
+      error: 'SANDBOX_VERIFY_FORBIDDEN_IN_PRODUCTION',
+      message: 'A confirmação simulada de e-mail não é permitida em modo produção.',
     };
   }
 
@@ -1073,27 +1571,46 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
     let cfg: ReturnType<SupabaseGoTrueAuthConsumerAdapter['assertConfigured']>;
     try {
       cfg = this.assertConfigured();
+    } catch (err) {
+      return this.failClosedResult(err);
+    }
+
+    const nowMs = input.nowMs ?? Date.now();
+    const email = normalizeEmail(input.email || '');
+    const password = typeof input.password === 'string' ? input.password : '';
+    if (!isValidEmail(email) || password.length === 0) {
+      return {
+        ok: false,
+        status: 400,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'INVALID_LOGIN_INPUT',
+        message: 'Informe e-mail e senha válidos.',
+      };
+    }
+
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, password }),
+      });
     } catch {
       return {
         ok: false,
         status: 503,
         mode: this.mode,
-        productionAuthReady: false,
+        productionAuthReady: this.productionAuthReady,
         outcome: 'error',
-        error: 'SUPABASE_GOTRUE_NOT_CONFIGURED',
-        message: 'Provedor Supabase GoTrue não configurado neste ambiente.',
+        error: 'GOTRUE_LOGIN_UNAVAILABLE',
+        message: 'Provedor de autenticação temporariamente indisponível.',
       };
     }
-
-    const email = normalizeEmail(input.email || '');
-    const res = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/token?grant_type=password`, {
-      method: 'POST',
-      headers: {
-        apikey: cfg.anonKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ email, password: input.password }),
-    });
 
     if (!res.ok) {
       return {
@@ -1107,7 +1624,7 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    const json = (await res.json()) as {
+    const json = (await res.json().catch(() => ({}))) as {
       access_token?: string;
       expires_in?: number;
       user?: { id?: string; email?: string };
@@ -1125,6 +1642,159 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
+    // Verify GoTrue access_token cryptographically + validate against /auth/v1/user
+    let tokenClaims: Awaited<ReturnType<typeof verifyExternalSupabaseJwt>>;
+    try {
+      tokenClaims = await verifyExternalSupabaseJwt(json.access_token, cfg.jwtSecret, {
+        nowSeconds: Math.floor(nowMs / 1000),
+        expectedIssuerPrefix: cfg.baseUrl,
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 401,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'GOTRUE_INVALID_JWT_SIGNATURE',
+        message: 'Token externo do provedor inválido.',
+      };
+    }
+
+    let userRes: Response;
+    try {
+      userRes = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/user`, {
+        method: 'GET',
+        headers: {
+          apikey: cfg.anonKey,
+          Authorization: `Bearer ${json.access_token}`,
+        },
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_USER_VERIFICATION_UNAVAILABLE',
+        message: 'Falha ao validar usuário no provedor.',
+      };
+    }
+
+    if (!userRes.ok) {
+      return {
+        ok: false,
+        status: 401,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'GOTRUE_USER_VERIFICATION_FAILED',
+        message: 'Sessão rejeitada pelo provedor de autenticação.',
+      };
+    }
+
+    const verifiedUser = (await userRes.json().catch(() => ({}))) as {
+      id?: string;
+      email?: string;
+      email_confirmed_at?: string | null;
+    };
+    if (!verifiedUser.id || !constantTimeEqual(verifiedUser.id.toLowerCase(), tokenClaims.sub.toLowerCase())) {
+      return {
+        ok: false,
+        status: 403,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'GOTRUE_USER_SUBJECT_MISMATCH',
+        message: 'Divergência de identidade junto ao provedor.',
+      };
+    }
+
+    if (!verifiedUser.email_confirmed_at) {
+      return {
+        ok: false,
+        status: 403,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'denied',
+        error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED',
+        message: 'Conta ainda não confirmada.',
+      };
+    }
+
+    // Converge / enforce sovereign/status on public.accounts and issue internal ARKA JWT
+    let snapshot: ConsumerAccountSnapshot = {
+      id: verifiedUser.id,
+      personRef: verifiedUser.id,
+      email: normalizeEmail(verifiedUser.email || email),
+      status: 'active',
+      authProviders: ['email'],
+      emailVerified: true,
+    };
+
+    if (this.db) {
+      const accountRow = await this.db.asService(async (q) => {
+        const rows = await q<{
+          id: string;
+          person_ref: string;
+          auth_email: string;
+          status: string;
+          auth_providers: Array<'email' | 'google'>;
+          deleted_at: string | null;
+          is_sovereign_admin: boolean;
+        }>(
+          `SELECT id::text, person_ref::text, auth_email, status::text, auth_providers,
+                  deleted_at::text, is_sovereign_admin
+           FROM public.accounts
+           WHERE id = $1::uuid OR lower(auth_email) = $2::text
+           LIMIT 1`,
+          [verifiedUser.id, email],
+        );
+        return rows[0] ?? null;
+      });
+      if (accountRow) {
+        if (accountRow.is_sovereign_admin) {
+          return {
+            ok: false,
+            status: 403,
+            mode: this.mode,
+            productionAuthReady: this.productionAuthReady,
+            outcome: 'denied',
+            error: 'FORBIDDEN_SOVEREIGN_ON_PUBLIC_WEB',
+            message: 'Contas soberanas operam exclusivamente no domínio administrativo separado.',
+          };
+        }
+        if (accountRow.deleted_at !== null || accountRow.status !== 'active') {
+          return {
+            ok: false,
+            status: 403,
+            mode: this.mode,
+            productionAuthReady: this.productionAuthReady,
+            outcome: 'denied',
+            error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED',
+            message: 'Conta indisponível.',
+          };
+        }
+        snapshot = {
+          id: accountRow.id,
+          personRef: accountRow.person_ref,
+          email: accountRow.auth_email,
+          status: accountRow.status,
+          authProviders: accountRow.auth_providers,
+          emailVerified: true,
+        };
+      }
+    }
+
+    const internalJwt = await issueConsumerSessionJwt(
+      snapshot.id,
+      true,
+      this.config,
+      nowMs,
+      json.expires_in ?? 3600,
+    );
+
     return {
       ok: true,
       status: 200,
@@ -1132,20 +1802,22 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       productionAuthReady: this.productionAuthReady,
       outcome: 'authenticated',
       message: 'Autenticação concluída.',
-      accessToken: json.access_token,
-      expiresInSeconds: json.expires_in ?? 3600,
+      account: snapshot,
+      accessToken: internalJwt.accessToken,
+      expiresInSeconds: internalJwt.expiresInSeconds,
     };
   }
 
   public async authenticateWithGoogleOAuth(): Promise<ConsumerAuthResult> {
     return {
       ok: false,
-      status: 503,
+      status: 403,
       mode: this.mode,
       productionAuthReady: this.productionAuthReady,
-      outcome: 'error',
-      error: 'GOTRUE_OAUTH_REQUIRES_REDIRECT_AND_PKCE_EXCHANGE',
-      message: 'Fluxo Google OAuth em produção requer redirecionamento para o provedor GoTrue.',
+      outcome: 'denied',
+      error: 'SANDBOX_OAUTH_FORBIDDEN_OUTSIDE_SANDBOX',
+      message:
+        'A autenticação Google fora do sandbox exige fluxo PKCE oficial via provedor GoTrue e não aceita identidade declarada pelo navegador.',
     };
   }
 
@@ -1153,16 +1825,8 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
     let cfg: ReturnType<SupabaseGoTrueAuthConsumerAdapter['assertConfigured']>;
     try {
       cfg = this.assertConfigured();
-    } catch {
-      return {
-        ok: false,
-        status: 503,
-        mode: this.mode,
-        productionAuthReady: false,
-        outcome: 'error',
-        error: 'SUPABASE_GOTRUE_NOT_CONFIGURED',
-        message: 'Provedor Supabase GoTrue não configurado neste ambiente.',
-      };
+    } catch (err) {
+      return this.failClosedResult(err);
     }
 
     const email = normalizeEmail(input.email || '');
@@ -1178,58 +1842,108 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    // OBS-38 check before dispatching /auth/v1/recover
-    if (this.supabaseServiceRoleKey) {
-      const lookupRes = await this.fetchImpl(
+    // OBS-38 fail-closed check before dispatching /auth/v1/recover
+    let lookupRes: Response;
+    try {
+      lookupRes = await this.fetchImpl(
         `${cfg.baseUrl}/rest/v1/accounts?select=id,status,auth_providers&auth_email=eq.${encodeURIComponent(email)}&deleted_at=is.null&limit=1`,
         {
           method: 'GET',
           headers: {
-            apikey: this.supabaseServiceRoleKey,
-            Authorization: `Bearer ${this.supabaseServiceRoleKey}`,
+            apikey: cfg.serviceRoleKey,
+            Authorization: `Bearer ${cfg.serviceRoleKey}`,
           },
         },
       );
-
-      if (lookupRes.ok) {
-        const rows = (await lookupRes.json()) as Array<{
-          id: string;
-          status: string;
-          auth_providers: Array<'email' | 'google'>;
-        }>;
-        const account = rows[0];
-        if (!account || account.status === 'closed' || account.status === 'suspended_permanent') {
-          return {
-            ok: true,
-            status: 202,
-            mode: this.mode,
-            productionAuthReady: this.productionAuthReady,
-            outcome: 'anti_enumeration_accepted',
-            message: GENERIC_RECOVERY_MESSAGE,
-          };
-        }
-        if (account.auth_providers.includes('google') && !account.auth_providers.includes('email')) {
-          return {
-            ok: true,
-            status: 202,
-            mode: this.mode,
-            productionAuthReady: this.productionAuthReady,
-            outcome: 'anti_enumeration_accepted',
-            message: GENERIC_RECOVERY_MESSAGE,
-            internalReason: 'obs38_google_only_blocked_parallel_password',
-          };
-        }
-      }
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'OBS38_ACCOUNT_LOOKUP_UNAVAILABLE',
+        message: 'Serviço de recuperação temporariamente indisponível.',
+      };
     }
 
-    await this.fetchImpl(`${cfg.baseUrl}/auth/v1/recover`, {
-      method: 'POST',
-      headers: {
-        apikey: cfg.anonKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ email, redirect_to: cfg.callbackUrl }),
-    }).catch(() => null);
+    if (!lookupRes.ok) {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'OBS38_ACCOUNT_LOOKUP_UNAVAILABLE',
+        message: 'Serviço de recuperação temporariamente indisponível.',
+      };
+    }
+
+    const rows = (await lookupRes.json().catch(() => [])) as Array<{
+      id: string;
+      status: string;
+      auth_providers: Array<'email' | 'google'>;
+    }>;
+    const account = rows[0];
+
+    if (!account || account.status === 'closed' || account.status === 'suspended_permanent') {
+      return {
+        ok: true,
+        status: 202,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'anti_enumeration_accepted',
+        message: GENERIC_RECOVERY_MESSAGE,
+        internalReason: 'unknown_or_inactive_account',
+      };
+    }
+
+    if (account.auth_providers.includes('google') && !account.auth_providers.includes('email')) {
+      return {
+        ok: true,
+        status: 202,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'anti_enumeration_accepted',
+        message: GENERIC_RECOVERY_MESSAGE,
+        internalReason: 'obs38_google_only_blocked_parallel_password',
+      };
+    }
+
+    // Real GoTrue dispatch for email-enabled accounts: NEVER swallow delivery failure
+    let recoverRes: Response;
+    try {
+      recoverRes = await this.fetchImpl(`${cfg.baseUrl}/auth/v1/recover`, {
+        method: 'POST',
+        headers: {
+          apikey: cfg.anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, redirect_to: cfg.callbackUrl }),
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_RECOVERY_DISPATCH_FAILED',
+        message: 'Falha ao encaminhar recuperação de acesso ao provedor de e-mail.',
+      };
+    }
+
+    if (!recoverRes.ok) {
+      return {
+        ok: false,
+        status: 503,
+        mode: this.mode,
+        productionAuthReady: this.productionAuthReady,
+        outcome: 'error',
+        error: 'GOTRUE_RECOVERY_DISPATCH_FAILED',
+        message: 'Não foi possível disparar a recuperação de acesso pelo provedor.',
+      };
+    }
 
     return {
       ok: true,
@@ -1238,20 +1952,85 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       productionAuthReady: this.productionAuthReady,
       outcome: 'anti_enumeration_accepted',
       message: GENERIC_RECOVERY_MESSAGE,
+      internalReason: 'gotrue_recovery_dispatched',
     };
   }
+}
+
+export function resolveConsumerAuthRuntime(opts?: {
+  nodeEnv?: string;
+  requestedMode?: string;
+  preferRemoteGoTrue?: boolean;
+  goTrueOptions?: SupabaseGoTrueAdapterOptions;
+}): ConsumerAuthRuntimeResolution {
+  const nodeEnv = (opts?.nodeEnv ?? process.env.NODE_ENV ?? 'development').trim().toLowerCase();
+  const requestedRaw =
+    opts?.preferRemoteGoTrue === true
+      ? 'supabase_gotrue'
+      : (opts?.requestedMode ?? process.env.ARKA_CONSUMER_AUTH_MODE ?? '').trim().toLowerCase();
+
+  const sandboxRequestedExplicitly = requestedRaw === 'isolated_pglite';
+  const isProduction = nodeEnv === 'production';
+  const sandboxForbiddenInProduction = isProduction && sandboxRequestedExplicitly;
+
+  const mode: AuthConsumerMode = isProduction
+    ? 'supabase_gotrue'
+    : requestedRaw === 'supabase_gotrue'
+      ? 'supabase_gotrue'
+      : 'isolated_pglite';
+
+  const sandboxAllowed = !isProduction && mode === 'isolated_pglite';
+
+  const probeGoTrue = new SupabaseGoTrueAuthConsumerAdapter({
+    ...opts?.goTrueOptions,
+    sandboxForbiddenInProduction,
+  });
+
+  return {
+    mode,
+    nodeEnv,
+    sandboxAllowed,
+    sandboxRequestedExplicitly,
+    sandboxForbiddenInProduction,
+    gotrueConfigured: probeGoTrue.productionAuthReady,
+  };
+}
+
+export function isIsolatedSandboxUiAllowed(opts?: {
+  nodeEnv?: string;
+  requestedMode?: string;
+}): boolean {
+  const res = resolveConsumerAuthRuntime(opts);
+  return res.sandboxAllowed && res.mode === 'isolated_pglite' && res.nodeEnv !== 'production';
 }
 
 export function createAuthConsumerAdapter(opts: {
   db: Stage2Db;
   config?: Stage2RuntimeConfig;
   preferRemoteGoTrue?: boolean;
+  requestedMode?: string;
+  nodeEnvOverride?: string;
   goTrueOptions?: SupabaseGoTrueAdapterOptions;
 }): AuthConsumerAdapter {
-  if (opts.preferRemoteGoTrue) {
-    return new SupabaseGoTrueAuthConsumerAdapter(opts.goTrueOptions);
+  const resolution = resolveConsumerAuthRuntime({
+    nodeEnv: opts.nodeEnvOverride,
+    requestedMode: opts.requestedMode,
+    preferRemoteGoTrue: opts.preferRemoteGoTrue,
+    goTrueOptions: opts.goTrueOptions,
+  });
+
+  if (resolution.mode === 'supabase_gotrue' || resolution.nodeEnv === 'production') {
+    return new SupabaseGoTrueAuthConsumerAdapter({
+      ...opts.goTrueOptions,
+      db: opts.db,
+      config: opts.config,
+      sandboxForbiddenInProduction: resolution.sandboxForbiddenInProduction,
+    });
   }
-  return new IsolatedPgliteAuthConsumerAdapter(opts.db, opts.config);
+
+  return new IsolatedPgliteAuthConsumerAdapter(opts.db, opts.config, {
+    nodeEnv: resolution.nodeEnv,
+  });
 }
 
 // ============================================================================

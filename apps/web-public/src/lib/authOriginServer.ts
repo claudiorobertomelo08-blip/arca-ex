@@ -1,8 +1,15 @@
 import {
+  isIsolatedSandboxUiAllowed,
   parseOriginInput,
   validateOriginAgainstDb,
 } from '../../../../src/server/stage2b/authConsumerAdapter.ts';
 import { getPublicStage2bDb } from '../../../../src/server/stage2b/publicQueries.ts';
+
+export function getConsumerAuthUiRuntime(): { sandboxModeEnabled: boolean } {
+  return {
+    sandboxModeEnabled: isIsolatedSandboxUiAllowed(),
+  };
+}
 
 export interface SanitizedOriginSummary {
   validChurchOrigin: boolean;

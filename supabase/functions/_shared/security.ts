@@ -254,7 +254,7 @@ export function rateLimit429Response(
 }
 
 const FORBIDDEN_AUDIT_KEY_PATTERN =
-  /^(password|passwd|secret|token|access_token|refresh_token|jwt|authorization|cookie|private_key|api_key|service_role_key|password_hash|otp_code|recovery_token|bearer|email|phone|auth_email|auth_phone|invite_code|invitecode|raw_code|rawcode|raw_invite_code|rawinvitecode|invite_secret|invitesecret|invite_token|invitetoken|invite_code_hash|invitecodehash|server_proof|serverproof|db_verifier|dbverifier|pepper|invite_pepper|hmac_pepper|state_secret|auth_state_secret|p_invite_code_hash|p_new_invite_code_hash|ark_invite_ctx|ark_origin_ctx|ark_consumer_session|oauth_state|code_verifier|signup_token|sandbox_verify|c)$/i;
+  /^(password|passwd|secret|token|access_token|refresh_token|jwt|authorization|cookie|private_key|api_key|service_role_key|password_hash|otp_code|recovery_token|bearer|email|phone|auth_email|auth_phone|invite_code|invitecode|raw_code|rawcode|raw_invite_code|rawinvitecode|invite_secret|invitesecret|invite_token|invitetoken|invite_code_hash|invitecodehash|server_proof|serverproof|db_verifier|dbverifier|pepper|invite_pepper|hmac_pepper|state_secret|auth_state_secret|p_invite_code_hash|p_new_invite_code_hash|ark_invite_ctx|ark_origin_ctx|ark_oauth_state|ark_consumer_session|oauth_state|code_verifier|code_challenge|signup_token|sandbox_verify|c)$/i;
 
 export function redactInviteSecrets(value: string): string {
   return value
@@ -881,7 +881,10 @@ export async function verifyAndUnsealInviteStateEnvelope(
     throw new Error('INVITE_STATE_CHURCH_MISMATCH');
   }
 
-  if (parsed.boundSub && opts.expectedSub && !constantTimeEqual(parsed.boundSub, opts.expectedSub)) {
+  if (
+    parsed.boundSub &&
+    (!opts.expectedSub || !constantTimeEqual(parsed.boundSub, opts.expectedSub))
+  ) {
     throw new Error('INVITE_STATE_SUBJECT_MISMATCH');
   }
 
@@ -928,3 +931,253 @@ export class InviteStateNonceStore {
     return true;
   }
 }
+
+// ============================================================================
+// Bloco B4 Cryptographic OAuth State + PKCE (S256) & External GoTrue JWT Verify
+// ============================================================================
+
+export interface PreservedOAuthStatePayload {
+  v: 1;
+  provider: 'google';
+  state: string;
+  codeVerifier: string;
+  redirectUri: string;
+  nonce: string;
+  iat: number;
+  exp: number;
+}
+
+export async function generatePkcePair(): Promise<{
+  state: string;
+  codeVerifier: string;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
+}> {
+  const stateBytes = new Uint8Array(32);
+  const verifierBytes = new Uint8Array(48);
+  crypto.getRandomValues(stateBytes);
+  crypto.getRandomValues(verifierBytes);
+
+  const state = uint8ArrayToBase64Url(stateBytes);
+  const codeVerifier = uint8ArrayToBase64Url(verifierBytes);
+
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codeVerifier));
+  const codeChallenge = uint8ArrayToBase64Url(new Uint8Array(digest));
+
+  return {
+    state,
+    codeVerifier,
+    codeChallenge,
+    codeChallengeMethod: 'S256',
+  };
+}
+
+export async function sealOAuthStateEnvelope(
+  input: {
+    state: string;
+    codeVerifier: string;
+    redirectUri: string;
+    nowMs?: number;
+    ttlMs?: number;
+    nonce?: string;
+  },
+  authStateSecret: string,
+): Promise<{ sealedToken: string; payload: PreservedOAuthStatePayload }> {
+  if (!input.state || input.state.length < 24 || !input.codeVerifier || input.codeVerifier.length < 43) {
+    throw new Error('INVALID_OAUTH_PKCE_STATE_INPUT');
+  }
+  const nowMs = input.nowMs ?? Date.now();
+  const ttlMs = input.ttlMs ?? 10 * 60_000;
+  if (!Number.isFinite(ttlMs) || ttlMs < 1_000 || ttlMs > 30 * 60_000) {
+    throw new Error('INVALID_OAUTH_STATE_TTL');
+  }
+
+  let nonce = input.nonce;
+  if (!nonce) {
+    const nb = new Uint8Array(16);
+    crypto.getRandomValues(nb);
+    nonce = uint8ArrayToBase64Url(nb);
+  }
+
+  const payload: PreservedOAuthStatePayload = {
+    v: 1,
+    provider: 'google',
+    state: input.state,
+    codeVerifier: input.codeVerifier,
+    redirectUri: input.redirectUri,
+    nonce,
+    iat: nowMs,
+    exp: nowMs + ttlMs,
+  };
+
+  const aesKey = await importAuthStateAesKey(authStateSecret);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+
+  const enc = new TextEncoder();
+  const plaintext = enc.encode(JSON.stringify(payload));
+  const aad = enc.encode('arka-oauth-state-v1');
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 },
+    aesKey,
+    plaintext,
+  );
+
+  const sealedToken = `o1.${uint8ArrayToBase64Url(iv)}.${uint8ArrayToBase64Url(new Uint8Array(cipherBuf))}`;
+  return { sealedToken, payload };
+}
+
+export async function verifyAndUnsealOAuthStateEnvelope(
+  sealedToken: string,
+  authStateSecret: string,
+  opts: {
+    nowMs?: number;
+    expectedState: string;
+  },
+): Promise<PreservedOAuthStatePayload> {
+  if (!sealedToken || typeof sealedToken !== 'string') {
+    throw new Error('OAUTH_STATE_MISSING');
+  }
+  if (!opts.expectedState || typeof opts.expectedState !== 'string') {
+    throw new Error('OAUTH_QUERY_STATE_MISSING');
+  }
+
+  const parts = sealedToken.split('.');
+  if (parts.length !== 3 || parts[0] !== 'o1') {
+    throw new Error('OAUTH_STATE_INVALID_FORMAT');
+  }
+
+  const aesKey = await importAuthStateAesKey(authStateSecret);
+  const ivBytes = base64UrlToUint8Array(parts[1]);
+  const cipherBytes = base64UrlToUint8Array(parts[2]);
+  if (ivBytes.length !== 12 || cipherBytes.length < 16) {
+    throw new Error('OAUTH_STATE_INVALID_FORMAT');
+  }
+
+  const ivBuf = ivBytes.buffer.slice(ivBytes.byteOffset, ivBytes.byteOffset + ivBytes.byteLength) as ArrayBuffer;
+  const cipherBuf = cipherBytes.buffer.slice(
+    cipherBytes.byteOffset,
+    cipherBytes.byteOffset + cipherBytes.byteLength,
+  ) as ArrayBuffer;
+
+  const aad = new TextEncoder().encode('arka-oauth-state-v1');
+  let decryptedBuf: ArrayBuffer;
+  try {
+    decryptedBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: ivBuf, additionalData: aad, tagLength: 128 },
+      aesKey,
+      cipherBuf,
+    );
+  } catch {
+    throw new Error('OAUTH_STATE_INVALID_SIGNATURE_OR_TAMPERED');
+  }
+
+  const parsed = JSON.parse(new TextDecoder().decode(decryptedBuf)) as PreservedOAuthStatePayload;
+  const nowMs = opts.nowMs ?? Date.now();
+
+  if (
+    parsed?.v !== 1 ||
+    parsed.provider !== 'google' ||
+    typeof parsed.state !== 'string' ||
+    parsed.state.length < 24 ||
+    typeof parsed.codeVerifier !== 'string' ||
+    parsed.codeVerifier.length < 43 ||
+    typeof parsed.nonce !== 'string' ||
+    parsed.nonce.length < 16 ||
+    typeof parsed.exp !== 'number'
+  ) {
+    throw new Error('OAUTH_STATE_CORRUPT_PAYLOAD');
+  }
+
+  if (parsed.exp <= nowMs) {
+    throw new Error('OAUTH_STATE_EXPIRED');
+  }
+
+  if (!constantTimeEqual(parsed.state, opts.expectedState)) {
+    throw new Error('OAUTH_STATE_CSRF_MISMATCH');
+  }
+
+  return parsed;
+}
+
+export interface VerifiedExternalSupabaseClaims {
+  sub: string;
+  aud: string | string[];
+  iss?: string;
+  exp: number;
+  email?: string;
+  role?: string;
+}
+
+export async function verifyExternalSupabaseJwt(
+  token: string,
+  supabaseJwtSecret: string,
+  opts: {
+    nowSeconds?: number;
+    expectedIssuerPrefix?: string;
+  } = {},
+): Promise<VerifiedExternalSupabaseClaims> {
+  if (!supabaseJwtSecret || supabaseJwtSecret.length < 16) {
+    throw new Error('SUPABASE_JWT_SECRET_NOT_CONFIGURED');
+  }
+
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    throw new Error('INVALID_GOTRUE_JWT_FORMAT');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(supabaseJwtSecret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['verify'],
+  );
+
+  const sigBytes = base64UrlToUint8Array(sigB64);
+  const sigBuffer = sigBytes.buffer.slice(
+    sigBytes.byteOffset,
+    sigBytes.byteOffset + sigBytes.byteLength,
+  ) as ArrayBuffer;
+
+  const valid = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    sigBuffer,
+    encoder.encode(`${headerB64}.${payloadB64}`),
+  );
+  if (!valid) {
+    throw new Error('INVALID_GOTRUE_JWT_SIGNATURE');
+  }
+
+  const headerJson = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(headerB64)));
+  if (headerJson?.alg !== 'HS256') {
+    throw new Error('UNSUPPORTED_GOTRUE_JWT_ALG');
+  }
+
+  const claims = JSON.parse(
+    new TextDecoder().decode(base64UrlToUint8Array(payloadB64)),
+  ) as VerifiedExternalSupabaseClaims;
+
+  const nowSeconds = opts.nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (!claims?.sub || !UUID_REGEX.test(claims.sub) || typeof claims.exp !== 'number' || claims.exp <= nowSeconds) {
+    throw new Error('GOTRUE_JWT_EXPIRED_OR_INVALID_SUB');
+  }
+
+  const audiences = normalizeAudienceList(claims.aud);
+  if (!audiences.includes('authenticated')) {
+    throw new Error('GOTRUE_JWT_INVALID_AUDIENCE');
+  }
+
+  if (opts.expectedIssuerPrefix) {
+    const cleanExpected = opts.expectedIssuerPrefix.replace(/\/+$/, '');
+    const iss = typeof claims.iss === 'string' ? claims.iss.replace(/\/+$/, '') : '';
+    if (!iss || (iss !== cleanExpected && !iss.startsWith(`${cleanExpected}/auth/v1`))) {
+      throw new Error('GOTRUE_JWT_ISSUER_MISMATCH');
+    }
+  }
+
+  return claims;
+}
+

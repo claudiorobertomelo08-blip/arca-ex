@@ -20,6 +20,7 @@ import {
   sanitizeAuditMetadata,
   sealInviteStateEnvelope,
   verifyAndUnsealInviteStateEnvelope,
+  verifyAndUnsealOAuthStateEnvelope,
   verifyHs256Jwt,
   type InviteServerSecrets,
   type RouteSecurityClass,
@@ -27,12 +28,16 @@ import {
 } from '../../../supabase/functions/_shared/security.ts';
 import {
   ARK_CONSUMER_SESSION_COOKIE_NAME,
+  ARK_OAUTH_STATE_COOKIE_NAME,
   ARK_ORIGIN_COOKIE_NAME,
+  SupabaseGoTrueAuthConsumerAdapter,
   consumeOriginContextEnvelope,
   createAuthConsumerAdapter,
   parseOriginInput,
+  resolveConsumerAuthRuntime,
   sealOriginContextEnvelope,
   validateOriginAgainstDb,
+  type SupabaseGoTrueAdapterOptions,
 } from './authConsumerAdapter.ts';
 import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from '../stage2/crypto.ts';
 import type { Stage2Db } from '../stage2/db.ts';
@@ -42,7 +47,7 @@ import {
 } from '../shared/churchManagementHandlers.ts';
 
 export const ARK_INVITE_COOKIE_NAME = 'ark_invite_ctx';
-export { ARK_CONSUMER_SESSION_COOKIE_NAME, ARK_ORIGIN_COOKIE_NAME };
+export { ARK_CONSUMER_SESSION_COOKIE_NAME, ARK_OAUTH_STATE_COOKIE_NAME, ARK_ORIGIN_COOKIE_NAME };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RAW_INVITE_CODE_REGEX = /^[A-Za-z0-9_-]{16,128}$/;
@@ -73,6 +78,9 @@ export interface Stage2bRouterContext {
   inviteSecretsOverride?: Partial<InviteServerSecrets>;
   inviteStateTtlMs?: number;
   preferRemoteGoTrue?: boolean;
+  consumerAuthMode?: 'isolated_pglite' | 'supabase_gotrue';
+  nodeEnvOverride?: string;
+  goTrueOptions?: SupabaseGoTrueAdapterOptions;
 }
 
 function getClientKey(req: Request, fallbackSub?: string): string {
@@ -1178,10 +1186,31 @@ async function handleConsumerAuthRoute(
     );
   }
 
+  const authRuntime = resolveConsumerAuthRuntime({
+    nodeEnv: ctx.nodeEnvOverride,
+    requestedMode: ctx.consumerAuthMode,
+    preferRemoteGoTrue: ctx.preferRemoteGoTrue,
+    goTrueOptions: ctx.goTrueOptions,
+  });
+
+  if (authRuntime.sandboxForbiddenInProduction) {
+    return jsonConsumerAuthResponse(
+      {
+        ok: false,
+        error: 'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+        message: 'Modo sandbox isolado é estritamente proibido em ambiente de produção.',
+      },
+      503,
+    );
+  }
+
   const adapter = createAuthConsumerAdapter({
     db: ctx.db,
     config: ctx.config,
     preferRemoteGoTrue: ctx.preferRemoteGoTrue,
+    requestedMode: ctx.consumerAuthMode,
+    nodeEnvOverride: ctx.nodeEnvOverride,
+    goTrueOptions: ctx.goTrueOptions,
   });
 
   if (pathname === '/api/auth/consumer/recover') {
@@ -1351,12 +1380,128 @@ async function handleConsumerAuthRoute(
       });
     }
 
+    // Outside isolated sandbox, NEVER accept client-claimed Google email/emailVerified/providerSubject
+    const hasClientSpoofFields =
+      body.email !== undefined ||
+      body.emailVerified !== undefined ||
+      body.email_verified !== undefined ||
+      body.providerSubject !== undefined ||
+      body.provider_subject !== undefined ||
+      body.sub !== undefined ||
+      body.user !== undefined ||
+      body.action === 'sandbox_google';
+
+    if (authRuntime.mode !== 'isolated_pglite' || !authRuntime.sandboxAllowed) {
+      if (hasClientSpoofFields) {
+        await ctx.db
+          .asService((q) =>
+            q(
+              `SELECT public.log_security_event(NULL, $1, 'auth_oauth', NULL, NULL, 'denied', $2::jsonb)`,
+              [
+                'auth_oauth_client_spoof_rejected',
+                JSON.stringify(
+                  sanitizeAuditMetadata({
+                    mode: authRuntime.mode,
+                    reason: 'SANDBOX_OAUTH_FORBIDDEN_OUTSIDE_SANDBOX',
+                  }),
+                ),
+              ],
+            ),
+          )
+          .catch(() => {});
+
+        return jsonConsumerAuthResponse(
+          {
+            ok: false,
+            mode: authRuntime.mode,
+            error: 'SANDBOX_OAUTH_FORBIDDEN_OUTSIDE_SANDBOX',
+            message:
+              'A autenticação Google em produção exige fluxo PKCE oficial via GoTrue e rejeita declarações de identidade enviadas pelo navegador.',
+          },
+          403,
+        );
+      }
+
+      const originResolution = await resolveAndSealOptionalOrigin({ req, url, body, ctx });
+      if (!originResolution.ok) {
+        return jsonConsumerAuthResponse(
+          { error: originResolution.error, safeRedirectPath: '/' },
+          originResolution.status,
+          { cookies: originResolution.cookies },
+        );
+      }
+
+      let secrets: InviteServerSecrets;
+      try {
+        secrets = getInviteServerSecrets(ctx.inviteSecretsOverride);
+      } catch {
+        return jsonConsumerAuthResponse(
+          {
+            ok: false,
+            mode: authRuntime.mode,
+            error: 'OAUTH_STATE_SECRET_NOT_CONFIGURED',
+            message: 'Segredo criptográfico de estado OAuth não configurado no servidor.',
+          },
+          503,
+        );
+      }
+
+      const startResult = await (adapter as SupabaseGoTrueAuthConsumerAdapter).startGoogleOAuth({
+        authStateSecret: secrets.authStateSecret,
+        nowMs: ctx.nowMs,
+      });
+
+      const cookies: string[] = [];
+      if (originResolution.cookieHeader) {
+        cookies.push(originResolution.cookieHeader);
+      }
+      if (startResult.ok && startResult.sealedOAuthStateToken) {
+        cookies.push(
+          buildNamedHttpOnlyCookie(
+            req,
+            url,
+            ARK_OAUTH_STATE_COOKIE_NAME,
+            startResult.sealedOAuthStateToken,
+            600,
+          ),
+        );
+      }
+
+      return jsonConsumerAuthResponse(
+        {
+          ok: startResult.ok,
+          mode: startResult.mode,
+          outcome: startResult.outcome,
+          message: startResult.message,
+          ...(startResult.error ? { error: startResult.error } : {}),
+          ...(startResult.authorizeUrl ? { authorizeUrl: startResult.authorizeUrl } : {}),
+        },
+        startResult.status,
+        { cookies },
+      );
+    }
+
+    // Isolated Sandbox ONLY (NODE_ENV !== 'production' && mode === 'isolated_pglite')
     const originResolution = await resolveAndSealOptionalOrigin({ req, url, body, ctx });
     if (!originResolution.ok) {
       return jsonConsumerAuthResponse(
         { error: originResolution.error, safeRedirectPath: '/' },
         originResolution.status,
         { cookies: originResolution.cookies },
+      );
+    }
+
+    if (body.action === 'start') {
+      return jsonConsumerAuthResponse(
+        {
+          ok: true,
+          mode: 'isolated_pglite',
+          outcome: 'redirect_required',
+          sandboxSimulation: true,
+          message: 'Modo sandbox isolado: utilize o formulário de simulação controlado.',
+        },
+        200,
+        { cookies: originResolution.cookieHeader ? [originResolution.cookieHeader] : [] },
       );
     }
 
@@ -1390,6 +1535,7 @@ async function handleConsumerAuthRoute(
         mode: result.mode,
         outcome: result.outcome,
         message: result.message,
+        sandboxSimulation: true,
         ...(result.error ? { error: result.error } : {}),
         ...(result.account ? { account: result.account } : {}),
         callbackPath: result.ok ? '/auth/callback?flow=google' : null,
@@ -1404,10 +1550,13 @@ async function handleConsumerAuthRoute(
 
 /**
  * Shared Stage 2B Consumer Auth Callback handler (/auth/callback).
- * Consumes sealed ark_origin_ctx (single-use nonce), re-validates destination
- * church in PostgreSQL (rejecting open redirects, rejected/deleted churches),
- * NEVER creates silent church_memberships, and emits Referrer-Policy: no-referrer,
- * Cache-Control: no-store, X-Robots-Tag: noindex, nofollow.
+ * - Resolves auth mode explicitly (production strictly GoTrue, never PGlite fallback).
+ * - Exchanges GoTrue PKCE ?code=&state= against sealed HttpOnly ark_oauth_state (single-use nonce).
+ * - Verifies external GoTrue JWT signature + GET /auth/v1/user + 1:1 public.accounts convergence
+ *   before issuing ARKA's internal web_consumer session cookie.
+ * - Consumes sealed ark_origin_ctx (single-use nonce), re-validates destination
+ *   church in PostgreSQL, NEVER creates silent church_memberships, and emits
+ *   Referrer-Policy: no-referrer, Cache-Control: no-store, X-Robots-Tag: noindex, nofollow.
  */
 export async function handleConsumerAuthCallbackRequest(
   req: Request,
@@ -1418,6 +1567,23 @@ export async function handleConsumerAuthCallbackRequest(
   const nowMs = ctx.nowMs ?? Date.now();
   const nonceStore = ctx.nonceStore ?? defaultNonceStore;
 
+  const authRuntime = resolveConsumerAuthRuntime({
+    nodeEnv: ctx.nodeEnvOverride,
+    requestedMode: ctx.consumerAuthMode,
+    preferRemoteGoTrue: ctx.preferRemoteGoTrue,
+    goTrueOptions: ctx.goTrueOptions,
+  });
+
+  if (authRuntime.sandboxForbiddenInProduction) {
+    return jsonConsumerAuthResponse(
+      {
+        error: 'SANDBOX_FORBIDDEN_IN_PRODUCTION',
+        safeRedirectPath: '/',
+      },
+      503,
+    );
+  }
+
   // 1. Block raw invite codes in URL query string
   if (hasRawInviteCodeQueryParam(url)) {
     return jsonConsumerAuthResponse(
@@ -1427,6 +1593,7 @@ export async function handleConsumerAuthCallbackRequest(
         cookies: [
           clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
           clearNamedHttpOnlyCookie(req, url, ARK_INVITE_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_OAUTH_STATE_COOKIE_NAME),
         ],
       },
     );
@@ -1461,24 +1628,45 @@ export async function handleConsumerAuthCallbackRequest(
             safeRedirectPath: '/',
           },
           400,
-          { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+          {
+            cookies: [
+              clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+              clearNamedHttpOnlyCookie(req, url, ARK_OAUTH_STATE_COOKIE_NAME),
+            ],
+          },
         );
       }
     }
   }
 
-  // 3. Optional isolated sandbox email verification callback (?sandbox_verify=...)
   const cookiesToSet: string[] = [];
   let sessionToken =
     extractBearerToken(req) ??
     readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME);
 
+  // 3A. Optional isolated sandbox email verification callback (?sandbox_verify=...)
   const sandboxVerifyCode = url.searchParams.get('sandbox_verify');
-  if (sandboxVerifyCode) {
+  if (sandboxVerifyCode !== null) {
+    if (authRuntime.mode !== 'isolated_pglite' || !authRuntime.sandboxAllowed) {
+      return jsonConsumerAuthResponse(
+        { error: 'SANDBOX_VERIFY_FORBIDDEN_IN_PRODUCTION', safeRedirectPath: '/' },
+        403,
+        {
+          cookies: [
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+            clearNamedHttpOnlyCookie(req, url, ARK_OAUTH_STATE_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
     const adapter = createAuthConsumerAdapter({
       db: ctx.db,
       config,
       preferRemoteGoTrue: ctx.preferRemoteGoTrue,
+      requestedMode: ctx.consumerAuthMode,
+      nodeEnvOverride: ctx.nodeEnvOverride,
+      goTrueOptions: ctx.goTrueOptions,
     });
     const verified = await adapter.confirmEmailVerification({
       verificationCode: sandboxVerifyCode,
@@ -1503,7 +1691,185 @@ export async function handleConsumerAuthCallbackRequest(
     );
   }
 
-  // 4. Verify active web_consumer session
+  // 3B. GoTrue OAuth error query handling (no raw reflection)
+  const oauthError = url.searchParams.get('error');
+  if (oauthError !== null) {
+    return jsonConsumerAuthResponse(
+      { error: 'OAUTH_PROVIDER_DENIED_OR_CANCELLED', safeRedirectPath: '/entrar' },
+      403,
+      {
+        cookies: [
+          clearNamedHttpOnlyCookie(req, url, ARK_OAUTH_STATE_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+        ],
+      },
+    );
+  }
+
+  // 3C. GoTrue PKCE authorization code exchange (?code=...&state=...)
+  const oauthCode = url.searchParams.get('code');
+  const oauthStateParam = url.searchParams.get('state');
+  if (oauthCode !== null || oauthStateParam !== null) {
+    cookiesToSet.push(clearNamedHttpOnlyCookie(req, url, ARK_OAUTH_STATE_COOKIE_NAME));
+
+    if (authRuntime.mode !== 'supabase_gotrue') {
+      return jsonConsumerAuthResponse(
+        { error: 'OAUTH_CALLBACK_REQUIRES_GOTRUE_MODE', safeRedirectPath: '/' },
+        400,
+        {
+          cookies: [
+            ...cookiesToSet,
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
+    const oauthStateCookie = readCookieValue(
+      req.headers.get('cookie'),
+      ARK_OAUTH_STATE_COOKIE_NAME,
+    );
+    if (!oauthCode || !oauthStateParam || !oauthStateCookie) {
+      return jsonConsumerAuthResponse(
+        { error: 'OAUTH_STATE_MISSING_OR_INVALID', safeRedirectPath: '/entrar' },
+        400,
+        {
+          cookies: [
+            ...cookiesToSet,
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
+    let secrets: InviteServerSecrets;
+    try {
+      secrets = getInviteServerSecrets(ctx.inviteSecretsOverride);
+    } catch {
+      return jsonConsumerAuthResponse(
+        { error: 'OAUTH_STATE_SECRET_NOT_CONFIGURED' },
+        503,
+        {
+          cookies: [
+            ...cookiesToSet,
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
+    let unsealedOAuth: Awaited<ReturnType<typeof verifyAndUnsealOAuthStateEnvelope>>;
+    try {
+      unsealedOAuth = await verifyAndUnsealOAuthStateEnvelope(
+        oauthStateCookie,
+        secrets.authStateSecret,
+        { nowMs, expectedState: oauthStateParam },
+      );
+    } catch (err) {
+      await ctx.db
+        .asService((q) =>
+          q(
+            `SELECT public.log_security_event(NULL, $1, 'auth_callback', NULL, NULL, 'denied', $2::jsonb)`,
+            [
+              'auth_oauth_state_invalid',
+              JSON.stringify(
+                sanitizeAuditMetadata({
+                  reason: err instanceof Error ? err.message : 'OAUTH_STATE_INVALID',
+                }),
+              ),
+            ],
+          ),
+        )
+        .catch(() => {});
+
+      return jsonConsumerAuthResponse(
+        {
+          error: err instanceof Error ? err.message : 'OAUTH_STATE_INVALID',
+          safeRedirectPath: '/entrar',
+        },
+        400,
+        {
+          cookies: [
+            ...cookiesToSet,
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
+    // Single-use anti-replay check on OAuth state nonce
+    if (!nonceStore.consume(unsealedOAuth.nonce, unsealedOAuth.exp, nowMs)) {
+      await ctx.db
+        .asService((q) =>
+          q(
+            `SELECT public.log_security_event(NULL, $1, 'auth_callback', NULL, NULL, 'denied', $2::jsonb)`,
+            [
+              'auth_oauth_state_replayed',
+              JSON.stringify(sanitizeAuditMetadata({ reason: 'OAUTH_STATE_REPLAYED' })),
+            ],
+          ),
+        )
+        .catch(() => {});
+
+      return jsonConsumerAuthResponse(
+        { error: 'OAUTH_STATE_REPLAYED', safeRedirectPath: '/entrar' },
+        400,
+        {
+          cookies: [
+            ...cookiesToSet,
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
+    const goTrueAdapter = createAuthConsumerAdapter({
+      db: ctx.db,
+      config,
+      preferRemoteGoTrue: true,
+      requestedMode: 'supabase_gotrue',
+      nodeEnvOverride: ctx.nodeEnvOverride,
+      goTrueOptions: ctx.goTrueOptions,
+    }) as SupabaseGoTrueAuthConsumerAdapter;
+
+    const exchangeResult = await goTrueAdapter.exchangeOAuthCodeAndVerify({
+      code: oauthCode,
+      codeVerifier: unsealedOAuth.codeVerifier,
+      db: ctx.db,
+      config,
+      nowMs,
+    });
+
+    if (!exchangeResult.ok || !exchangeResult.accessToken) {
+      return jsonConsumerAuthResponse(
+        {
+          ok: false,
+          error: exchangeResult.error ?? 'OAUTH_EXCHANGE_FAILED',
+          message: exchangeResult.message,
+        },
+        exchangeResult.status,
+        {
+          cookies: [
+            ...cookiesToSet,
+            clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          ],
+        },
+      );
+    }
+
+    sessionToken = exchangeResult.accessToken;
+    cookiesToSet.push(
+      buildNamedHttpOnlyCookie(
+        req,
+        url,
+        ARK_CONSUMER_SESSION_COOKIE_NAME,
+        exchangeResult.accessToken,
+        exchangeResult.expiresInSeconds ?? 3600,
+      ),
+    );
+  }
+
+  // 4. Verify active ARKA internal web_consumer session + PostgreSQL account invariants
   if (!sessionToken) {
     return redirectConsumerAuthResponse('/entrar', { cookies: cookiesToSet });
   }
@@ -1528,6 +1894,44 @@ export async function handleConsumerAuthCallbackRequest(
       { error: 'FORBIDDEN_CAPABILITY_ON_PUBLIC_CALLBACK' },
       403,
       { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+    );
+  }
+
+  const dbAccountRows = await ctx.db.asService((q) =>
+    q<{
+      id: string;
+      status: string;
+      deleted_at: string | null;
+      email_verified_at: string | null;
+      is_sovereign_admin: boolean;
+    }>(
+      `SELECT id::text, status::text, deleted_at::text, email_verified_at::text, is_sovereign_admin
+       FROM public.accounts WHERE id = $1::uuid LIMIT 1`,
+      [claims.sub],
+    ),
+  );
+  const dbAccount = dbAccountRows[0];
+  if (
+    !dbAccount ||
+    dbAccount.deleted_at !== null ||
+    dbAccount.status !== 'active' ||
+    !dbAccount.email_verified_at ||
+    dbAccount.is_sovereign_admin
+  ) {
+    return jsonConsumerAuthResponse(
+      {
+        error: dbAccount?.is_sovereign_admin
+          ? 'FORBIDDEN_SOVEREIGN_ON_PUBLIC_WEB'
+          : 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED',
+      },
+      dbAccount?.is_sovereign_admin ? 403 : 401,
+      {
+        cookies: [
+          ...cookiesToSet,
+          clearNamedHttpOnlyCookie(req, url, ARK_CONSUMER_SESSION_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+        ],
+      },
     );
   }
 
