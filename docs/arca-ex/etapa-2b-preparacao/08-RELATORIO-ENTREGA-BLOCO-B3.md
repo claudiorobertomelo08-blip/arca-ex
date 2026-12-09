@@ -1,69 +1,62 @@
-# Relatório de Entrega e Evidência Executável — Etapa 2B — Bloco B3
+# Relatório de Entrega e Auditoria Complementar — Etapa 2B — Bloco B3
 
-**Escopo executado:** Exclusivamente **Bloco B3** (`Fundação independente apps/web-public/ com Next.js 16 App Router conforme Estrutura 1A, middleware com bloqueio soberano/administrativo, SSR público /igrejas/[slug]/page.tsx em ROLE anon, generateMetadata(), JSON-LD Schema.org/Church, sitemap.ts, robots.ts, preparação condicional /.well-known/* para Etapa 3 e atualização de .env.example`).  
-**Referências:** `04-PLANO-IMPLEMENTACAO-E-ACEITE-E2B.md` · `03-CONTRATOS-E-INTERFACES-E2B.md` · `07-RELATORIO-ENTREGA-BLOCO-B2.md` · Decisões `D2B-01..D2B-09`, `ADR-001 Rev.1`, `ADR-002 Rev.1`, `ADR-003`, `ADR-004`.  
-**Limites rigorosamente respeitados:** **Bloco B4, B5, B6 e B7 NÃO iniciados** (nenhuma página `/entrar`, `/cadastro`, `/recuperar-acesso`, `/auth/callback`, `/i/[churchId]`, `/convite/[inviteRef]`, `/minha-conta`, `/igreja/[churchId]`, `qrcode`, `sw.js`, `manifest.ts` ou botão/gerador QR foi criada); **nenhum deploy realizado**; **nenhuma migration aplicada no Supabase remoto**; **nenhum segredo real configurado**; e **nenhuma alteração retroativa** nas migrations `000100..001300` nem nos módulos das Etapas 1, 2, B1 ou B2.
+**Status do Bloco B3:** **PENDENTE DE APROVAÇÃO — NÃO APROVADO** (aguardando auditoria independente do ChatGPT e deliberação expressa do fundador sobre a pendência de segurança/hardening de `public.church_contents` e sobre as validações HTTP/CI externas).  
+**Commit de referência publicado no GitHub:** `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
+**Escopo executado:** Exclusivamente **Bloco B3** (`apps/web-public/` em Next.js 16 App Router conforme Estrutura `1A`, middleware de isolamento soberano/administrativo, consultas SSR em `ROLE anon`, `/igrejas/[slug]/page.tsx`, `generateMetadata()`, `JSON-LD Schema.org/Church`, `sitemap.ts`, `robots.ts`, preparação condicional `/.well-known/*` e `.env.example`) + auditoria complementar P0 sobre `ROLE anon` e `public.church_contents` (`09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`).  
+**Limites rigorosamente respeitados:** **Blocos B4, B5, B6 e B7 NÃO iniciados**; **nenhuma migration (`001100`, `001200`, `001300`) alterada**; **nenhuma migration corretiva criada ou aplicada**; **nenhum deploy, configuração DNS, produção ou acesso ao Supabase remoto realizado**; e **nenhum segredo real alterado**.
 
 ---
 
-## 1. Inventário de Arquivos Criados e Alterados no Bloco B3
+## 1. Achado de Segurança P0 — Investigação `ROLE anon` × `public.church_contents` (Pendência Aberta)
 
-| Status | Caminho | Responsabilidade no Bloco B3 |
+A auditoria independente identificou possível exposição de conteúdos publicados de igrejas `pending` via leitura direta de `public.church_contents` sob `ROLE anon`, em conflito com `D2B-02`.
+
+**Resultado da investigação e reprodução controlada em `PGlite` (`tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` e `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`):**
+1. **Na migration `20261206001100_stage2b_public_seo_invites_qr.sql` avaliada isoladamente:** `public.is_church_publicly_visible(uuid)` aceitava `('verified', 'pending')`, fazendo com que `church_contents_select_public_anon` retornasse conteúdos publicados de igrejas `pending` sob `ROLE anon` (vazamento reproduzido em `PGlite` na cadeia `000100..001100`).
+2. **Na cadeia completa atual (`000100..001300`):** a migration `20261206001200_stage2b_b1_pending_hardening.sql` (linhas 66–80) já redefiniu `public.is_church_publicly_visible(uuid)` para exigir estritamente `c.verification_status = 'verified' AND c.deleted_at IS NULL`. Em reprodução no `PGlite`, consultas diretas sob `ROLE anon` a `public.church_contents` retornaram **`0` linhas** para igrejas `pending`, `rejected` e soft-deleted, enquanto o acesso autenticado via `authorize_14_links` da equipe da igreja `pending` permaneceu preservado.
+3. **Pendência de segurança remanescente registrada (não corrigida em migration nesta rodada):** a migration `20261206000800` (linha 90) concedeu `GRANT SELECT ON public.church_contents TO anon, authenticated` em **todas as colunas**. Conforme comprovado no `PGlite` (`has_column_privilege('anon', 'public.church_contents', 'author_account_id', 'SELECT') = true`), `ROLE anon` ainda consegue consultar diretamente colunas internas (`author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id`) em conteúdos publicados de igrejas `verified`.
+4. **Encaminhamento:** por determinação expressa de não alterar `001100..001300` nem criar migration sem autorização do fundador, o Bloco B3 **não é declarado aprovado**, e uma **proposta técnica de migration estritamente aditiva** foi documentada em `docs/arca-ex/etapa-2b-preparacao/09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`.
+
+---
+
+## 2. Inventário de Arquivos do Bloco B3 (Entrega Original + Auditoria Complementar)
+
+| Status | Caminho | Responsabilidade |
 |---|---|---|
-| Criado | `src/server/stage2b/publicQueries.ts` | Camada de consulta pública SSR executando estritamente dentro de transações `ROLE anon` (`db.asAnon`), expondo `resolvePublicChurchBySlug`, `listVerifiedSitemapChurches` e `listVerifiedDirectoryChurches` sobre `resolve_public_church_by_slug(text)`, `public_churches_sitemap_view` e `public_churches_directory_view`, sem privilégio administrativo, sem PII e sem contagens `ADR-004`. |
-| Criado | `apps/web-public/package.json` | Pacote independente `@arka-ex/web-public` (Next.js 16 App Router) separado fisicamente de `apps/admin-web/` conforme Estrutura `1A` (`dev`, `build`, `start`, `typegen`, `lint`). |
-| Criado | `apps/web-public/next.config.ts` | Configuração Next.js 16 (`poweredByHeader: false`, `experimental.externalDir: true`, `images.unoptimized: true`). |
-| Criado | `apps/web-public/tsconfig.json` | Configuração TypeScript estrita independente (`next-env.d.ts`, `.next/types/**/*.ts`, `strict: true`). |
-| Criado | `apps/web-public/src/lib/seo.ts` | Utilitários determinísticos de SEO (`getPublicSiteOrigin`, `buildChurchMetadata`, `buildChurchJsonLd` para `Schema.org/Church` estritamente em igrejas `verified`, `serializeJsonLdSafe` contra XSS). Zero métricas de membros e zero PII. |
-| Criado | `apps/web-public/src/middleware.ts` | Middleware de isolamento bloqueando `/soberano*`, `/sovereign*`, `/api/sovereign/*`, `/admin*`, `/api/admin/*` e `/financial*` com **`403`** (`no-store`, `no-referrer`, `noindex, nofollow`), bloqueando escopo negativo (`/feed`, `/videos`, `/bunny`, `/analytics`, `/orbital`, `/observador`, `/radio`, `/pf-03`, `/ia-ex`) com **`404`**, e aplicando `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` e `X-Robots-Tag: noindex, nofollow` nas rotas sensíveis. |
-| Criado | `apps/web-public/src/app/globals.css` | Folha global Tailwind v4 (`@import "tailwindcss";`) e paleta editorial institucional. |
-| Criado | `apps/web-public/src/app/layout.tsx` | Root Layout independente da superfície pública (`pt-BR`, cabeçalho e rodapé institucionais), completamente desacoplado da SPA administrativa `src/App.tsx` e de `apps/admin-web/`. |
-| Criado | `apps/web-public/src/app/page.tsx` | Página inicial pública (Server Component `force-dynamic`) renderizando exclusivamente o diretório de igrejas `verified` via `public_churches_directory_view` em `ROLE anon`, sem contagens `ADR-004` e sem interface QR. |
-| Criado | `apps/web-public/src/app/igrejas/[slug]/page.tsx` | Server Component SSR consumindo exclusivamente `resolvePublicChurchBySlug(slug)` via `ROLE anon`, com `generateMetadata()` e `<script type="application/ld+json">` (`Schema.org/Church`) somente para `verified`. |
-| Criado | `apps/web-public/src/app/sitemap.ts` | Sitemap dinâmico `/sitemap.xml` lendo exclusivamente `public.public_churches_sitemap_view` (`verified` + `deleted_at IS NULL`) via `ROLE anon`. |
-| Criado | `apps/web-public/src/app/robots.ts` | Configuração `/robots.txt` permitindo explicitamente `/` e `/igrejas/` (jamais `Disallow: /igrejas`), bloqueando `/api/`, `/entrar`, `/cadastro`, `/recuperar-acesso`, `/auth/`, `/i/`, `/convite/`, `/minha-conta/`, `/igreja/`, `/soberano/`, `/sovereign/`, `/admin/` e `/financial/`. |
-| Criado | `apps/web-public/src/app/api/[...path]/route.ts` | Despachante exclusivo de API pública delegando a `handleStage2bRequest` e reforçando bloqueio `403` em `/api/admin*`, `/api/sovereign*` e `/api/financial*`, sem importar `handleStage2AdminRequest`. |
-| Criado | `apps/web-public/src/app/.well-known/apple-app-site-association/route.ts` | Endpoint condicional de Universal Links preparado para a Etapa 3 (`404` por padrão; retorna `application/json` quando configurado na Etapa 3, cobrindo `/igrejas/*`, `/i/*`, `/convite/*` e excluindo `/admin/*`, `/soberano/*`, `/api/*`). |
-| Criado | `apps/web-public/src/app/.well-known/assetlinks.json/route.ts` | Endpoint condicional de Android App Links preparado para a Etapa 3 (`404` por padrão até configuração de pacote e SHA-256 na Etapa 3). |
-| Atualizado | `.env.example` | Adicionados placeholders não secretos `ARKA_PUBLIC_ORIGIN` e `ARKA_STAGE3_*` (`DEP-17`). |
-| Criado | `tests/stage2b/03-ssr-seo-sitemap-robots.test.ts` | Suíte automatizada de 8 cenários validando SSR `verified`/`pending`/`rejected`/deletada, `generateMetadata()`, `JSON-LD`, `sitemap.ts`, `robots.ts`, middleware `403`/`404`, API `403`, `/.well-known/*` e separação física Estrutura `1A`. |
+| Criado *(commit `fa2d332`)* | `src/server/stage2b/publicQueries.ts` | Consultas públicas SSR estritamente em `ROLE anon` (`resolvePublicChurchBySlug`, `listVerifiedSitemapChurches`, `listVerifiedDirectoryChurches`). |
+| Criado *(commit `fa2d332`)* | `apps/web-public/package.json` | Pacote independente `@arka-ex/web-public` (Next.js 16 App Router) separado fisicamente de `apps/admin-web/` (Estrutura `1A`). |
+| Criado *(commit `fa2d332`)* | `apps/web-public/next.config.ts` | Configuração Next.js 16 (`poweredByHeader: false`, `experimental.externalDir: true`, `images.unoptimized: true`). |
+| Atualizado *(pós-build Next)* | `apps/web-public/tsconfig.json` | TypeScript estrito independente (inclui `.next/dev/types/**/*.ts` atualizado por `next build`). |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/lib/seo.ts` | Helpers SEO (`getPublicSiteOrigin`, `buildChurchMetadata`, `buildChurchJsonLd`, `serializeJsonLdSafe`), zero métricas e zero PII (`ADR-004`). |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/middleware.ts` | Bloqueio `403` de `/soberano*`, `/sovereign*`, `/api/sovereign/*`, `/admin*`, `/api/admin/*`, `/financial*`; bloqueio `404` de escopo negativo; headers `no-store`/`no-referrer`/`X-Robots-Tag`. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/globals.css` | Folha global Tailwind v4 (`@import "tailwindcss";`) e tokens visuais. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/layout.tsx` | Layout raiz independente da aplicação pública (`pt-BR`), desacoplado da SPA `src/App.tsx` e de `apps/admin-web/`. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/page.tsx` | Diretório público inicial consumindo apenas igrejas `verified` via `ROLE anon`. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/igrejas/[slug]/page.tsx` | SSR público `verified`/`pending`/`notFound()`, `generateMetadata()` e `Schema.org/Church` JSON-LD somente para `verified`. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/sitemap.ts` | `/sitemap.xml` estritamente limitado a `public.public_churches_sitemap_view` (`verified` + `deleted_at IS NULL`). |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/robots.ts` | `/robots.txt` permitindo `/` e `/igrejas/` (sem `Disallow: /igrejas`) e protegendo rotas auth/convite/API/soberanas. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/api/[...path]/route.ts` | Despachante exclusivo `handleStage2bRequest` com guarda `403` em `/api/admin*`, `/api/sovereign*` e `/api/financial*`. |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/.well-known/apple-app-site-association/route.ts` | Endpoint condicional de Universal Links (`404` padrão até Etapa 3). |
+| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/.well-known/assetlinks.json/route.ts` | Endpoint condicional de Android App Links (`404` padrão até Etapa 3). |
+| Atualizado *(commit `fa2d332`)* | `.env.example` | Placeholders `ARKA_PUBLIC_ORIGIN` e `ARKA_STAGE3_*` sem segredos. |
+| Criado *(commit `fa2d332`)* | `tests/stage2b/03-ssr-seo-sitemap-robots.test.ts` | 8 testes em nível de componente/módulo (`renderToStaticMarkup` + handlers + `PGlite`). |
+| Criado *(pós-auditoria P0)* | `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` | Reprodução controlada em `PGlite` de `ROLE anon` e `ROLE authenticated` sobre `public.church_contents` (`001100` vs `001200..001300` + `has_column_privilege`). |
+| Criado *(pós-auditoria P0)* | `docs/arca-ex/etapa-2b-preparacao/09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md` | Evidência SQL/PGlite da investigação P0 e proposta técnica de migration aditiva (não aplicada). |
 
 ---
 
-## 2. Conformidade `D2B-02`, `ADR-004` e Estrutura `1A` (`D2B-01`)
+## 3. Evidências Declaradas pela Gemini vs Verificações Independentes e Lacunas Reais
 
-### 2.1 Comportamento SSR e SEO de `/igrejas/[slug]/page.tsx`
-| Estado da Igreja | Comportamento SSR | `robots` (`generateMetadata`) | Conteúdos / Dados | `sitemap.xml` / Diretório | JSON-LD `Schema.org/Church` |
-|---|---|---|---|---|---|
-| **`verified`** (`deleted_at IS NULL`) | Renderização `200` completa | `index, follow` + `canonical` + OG/Twitter | Dados públicos seguros e `church_contents` publicados (não-vídeo), zero contagens `ADR-004`, zero botão QR (reservado ao B5) | **Incluída** | **Emitido** (zero métricas/PII) |
-| **`pending`** (`deleted_at IS NULL`) | Renderização `200` mínima com aviso institucional transparente | `noindex, nofollow` (sem `canonical` público) | **Somente** `name`, `@slug` e aviso de verificação; **ZERO** bio/horários/contatos, **ZERO** `church_contents`, **ZERO** QR | **Excluída** | **Não emitido** |
-| **`rejected`**, deletada (`deleted_at IS NOT NULL`), inexistente ou slug inválido | `notFound()` (`NEXT_HTTP_ERROR_FALLBACK;404`) | `noindex, nofollow` | **Zero vazamento** (nem título nem existência exposta) | **Excluída** | **Não emitido** |
+### 3.1 Classificação Estrita das Verificações
 
-### 2.2 Separação Física (`apps/web-public/` × `apps/admin-web/`)
-- `apps/web-public/` possui `package.json`, `next.config.ts`, `tsconfig.json`, `middleware.ts`, `layout.tsx` e `api/[...path]/route.ts` próprios.
-- Nenhuma rota de `apps/web-public/` importa componentes de `apps/admin-web/`, `src/App.tsx`, `handleStage2AdminRequest` ou `asServiceRole`.
-- Tentativas em `/soberano*`, `/api/sovereign/*`, `/admin*`, `/api/admin/*` e `/financial*` são bloqueadas com **`403`** tanto no `middleware.ts` quanto no despachante `/api/[...path]/route.ts`.
+| Categoria | Verificação / Escopo | Origem | Resultado Real Observado | Limitações e Ressalvas |
+|---|---|---|---|---|
+| **Testes Vitest + `PGlite` (Gemini Sandbox)** | `npm run test:stage1` (35), `npm run test:stage2` (12), `npm run test:stage2b` (21 + reprodução P0), `npm run test:all` | **Declarado pela Gemini** (executado no sandbox) | Todos verdes no sandbox após execução da suíte completa | Execução local em `PGlite` (não contra Postgres remoto hospedado). Os testes de página (`03-ssr-seo-sitemap-robots.test.ts`) invocam funções de módulo React (`renderToStaticMarkup`) e funções de rota/middleware **em processo Node** — **NÃO equivalem a uma validação HTTP ponta a ponta contra um servidor Next.js real em execução** (ex.: streaming SSR real, códigos HTTP reais de `notFound()`, serialização HTTP real de `sitemap.xml`/`robots.txt` pelo roteador Next.js). |
+| **Build de Produção Next.js (`apps/web-public`)** | `env -u NODE_ENV npm --prefix apps/web-public run build` (`next build` com Turbopack) | **Declarado pela Gemini** (executado nesta auditoria) | **APROVADO** — compilação e geração de rotas concluídas em `7.9s` + TypeScript em `1992ms` + 3 páginas estáticas geradas (`/` e `/igrejas/[slug]` marcados como `ƒ Dynamic`, `/_not-found` estático) | Quando executado sem `env -u NODE_ENV` no container (`NODE_ENV=development`), o `next build` emite aviso e exige ambiente de produção padrão. Ainda falta validação HTTP real via `next start` contra porta de teste em ambiente/CI externo. |
+| **Checagem TypeScript e Build Vite** | `apps/web-public` e `apps/admin-web` (`next typegen && tsc --noEmit`), raiz `tsc --noEmit` e `vite build` | **Declarado pela Gemini** | **0 erros** | Valida tipagem estática e bundle Vite; não substitui testes E2E HTTP em servidor Next.js real. |
+| **Runtime Deno (Edge Functions)** | `tests/deno/edge_functions_real_deno.test.ts` | **NÃO EXECUTADO** | `which deno` → `DENO_NOT_INSTALLED` | Pendente de execução em host/CI com runtime Deno instalado. |
+| **Verificações Independentes no GitHub / CI** | GitHub Actions / status checks para o commit `fa2d332` | **Verificação Independente (GitHub)** | **INEXISTENTE** — não há execuções de GitHub Actions nem status CI configurados/executados para o commit `fa2d332` no repositório oficial. | Todos os resultados listados acima baseiam-se exclusivamente na execução declarada do sandbox da Gemini e aguardam auditoria independente e eventual validação em CI. |
 
----
-
-## 3. Evidências Executáveis e Limitações do Ambiente
-
-### 3.1 Classificação Honesta das Verificações (`2026-12-08T14:30:35Z–14:32:55Z`)
-
-| Verificação | Escopo Real Executado | Resultado Observado | Status |
-|---|---|---|---|
-| `npm run test:stage1` | 7 arquivos em `tests/stage1/` (`PGlite` real) | **35 aprovados · 0 falhos · 0 ignorados** (`32.13s`) | **APROVADO** |
-| `npm run test:stage2` | 3 arquivos em `tests/stage2/` (`PGlite` + TOTP + Next admin middleware) | **12 aprovados · 0 falhos · 0 ignorados** (`13.95s`) | **APROVADO** |
-| `npm run test:stage2b` | 3 arquivos em `tests/stage2b/` (`B1`, `B2` e `B3 SSR/SEO`) | **21 aprovados · 0 falhos · 0 ignorados** (`12.49s`) | **APROVADO** |
-| `npm run test:all` | Todos os 13 arquivos (`stage1` + `stage2` + `stage2b`) | **68 aprovados · 0 falhos · 0 ignorados** (`57.91s`) | **APROVADO** |
-| `npm --prefix apps/web-public run typegen && lint` | `next typegen` + `tsc --noEmit -p tsconfig.json` em `apps/web-public` | **0 erros** (route types gerados com sucesso) | **APROVADO** |
-| `npm --prefix apps/admin-web run typegen && lint` | `next typegen` + `tsc --noEmit -p tsconfig.json` em `apps/admin-web` | **0 erros** (route types gerados com sucesso) | **APROVADO** |
-| `npm run lint` (`tsc --noEmit` raiz) | Checagem TypeScript global do repositório | **0 erros** | **APROVADO** |
-| `npm run build` (`vite build`) | Empacotamento Vite do applet raiz | **Build succeeded — 0 erros** | **APROVADO** |
-| `deno test` (Edge Functions reais) | `tests/deno/edge_functions_real_deno.test.ts` | **`which deno` → `DENO_NOT_INSTALLED`** | **NÃO EXECUTADO NO SANDBOX** |
-| Sincronização Git / GitHub (`claudiorobertomelo08-blip/arca-ex`) | Repositório `.git` local e CLI GitHub | **`NO_GIT_REPO_IN_SANDBOX`** (container isolado sem `.git` nem credenciais) | **PENDENTE DE SINCRONIZAÇÃO EXTERNA** |
-
-### 3.2 Situação de Git/GitHub (Declaração Estrita)
-- O container isolado de execução **não possui diretório `.git` nem autenticação GitHub**.
-- Portanto, nenhum hash de commit ou push remoto foi executado ou simulado por este ambiente.
-- Todos os arquivos do Bloco B3 residem integralmente no workspace local para inspeção, sincronização e commit externo no repositório `claudiorobertomelo08-blip/arca-ex`, devendo aguardar auditoria independente e autorização expressa do fundador antes de iniciar o **Bloco B4**.
+### 3.2 Situação de Publicação no GitHub (`claudiorobertomelo08-blip/arca-ex`)
+- O pacote inicial do Bloco B3 foi publicado no GitHub no commit **`fa2d332aaa7508d5707ba5d762503abfee2d1026`** (`fa2d332`), com auditoria independente realizada pelo ChatGPT sobre esse commit.
+- As alterações desta rodada de auditoria complementar P0 e correção documental (`08-RELATORIO-ENTREGA-BLOCO-B3.md`, `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`, `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` e atualização em `apps/web-public/tsconfig.json` gerada pelo `next build`) encontram-se salvas no workspace local; como o container sandbox não possui `.git` nem CLI `gh`, sua publicação em novo commit no GitHub é feita pelo fluxo externo de sincronização do projeto.
