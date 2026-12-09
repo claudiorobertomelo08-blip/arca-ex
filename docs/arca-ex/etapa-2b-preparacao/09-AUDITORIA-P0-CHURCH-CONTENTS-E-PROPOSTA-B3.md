@@ -1,85 +1,36 @@
-# Auditoria Complementar P0 (`ROLE anon` × `public.church_contents`) e Proposta de Migration Aditiva — Bloco B3
+# Auditoria Complementar P0 (`ROLE anon` × `public.church_contents`) e Proposta Definitiva de Hardening — Bloco B3
 
-**Referência auditada:** Commit `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`claudiorobertomelo08-blip/arca-ex`)  
-**Regra normativa avaliada:** `D2B-02` (igreja `pending` acessível apenas por slug exato com aviso institucional e `noindex, nofollow`, sem exposição de perfil institucional completo ou conteúdos públicos), `Elo 11` (proteção de colunas sensíveis) e `14 Elos` (`authorize_14_links`).  
-**Estado de alteração em banco/migrations:** **NENHUMA migration anterior (`001100`, `001200`, `001300`) foi alterada e NENHUMA migration corretiva foi criada ou aplicada nesta execução.** Este documento registra a investigação empírica e a proposta técnica formal para deliberação do fundador.
+**Referências auditadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`) e `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
+**Regra normativa:** `D2B-02` (igreja `pending` acessível apenas por slug exato com aviso institucional e `noindex, nofollow`, sem exposição de perfil institucional completo ou conteúdos públicos), `Elo 11` (proteção de colunas sensíveis) e `14 Elos` (`authorize_14_links`).  
+**Estado de alteração em banco/migrations:** **NENHUMA migration (`000100..001300`) foi modificada e NENHUMA migration corretiva foi criada ou aplicada nesta execução.** A SQL abaixo permanece estritamente como **proposta definitiva para decisão expressa do fundador**.
 
 ---
 
 ## 1. Diagnóstico Técnico Estrutural (`000800`, `001100`, `001200`, `001300`)
 
-1. **O que foi definido na migration `20261206001100_stage2b_public_seo_invites_qr.sql` (linhas 100–157):**
-   - `public.is_church_publicly_visible(p_church_id uuid)` foi criada originalmente aceitando `c.verification_status IN ('verified', 'pending')`.
-   - `church_contents_select_public_anon` (`FOR SELECT TO anon`) utilizou `deleted_at IS NULL AND is_published = true AND public.is_church_publicly_visible(church_id)`.
-   - `church_contents_select_authenticated` (`FOR SELECT TO authenticated`) utilizou `(is_published = true AND public.is_church_publicly_visible(church_id)) OR public.authorize_14_links('church_admin', church_id, unit_id, ministry_id, 'church_contents', 'manage_contents', 'read', 'authorized_team', ...)`.
-2. **O que já foi corrigido pela migration `20261206001200_stage2b_b1_pending_hardening.sql` (linhas 66–80):**
-   - Na cadeia completa (`000100..001300`), `001200` redefiniu `public.is_church_publicly_visible(p_church_id uuid)` via `CREATE OR REPLACE FUNCTION` passando a exigir estritamente `c.verification_status = 'verified' AND c.deleted_at IS NULL`.
-   - Portanto, quando `001100` e `001200` são aplicadas em sequência, `church_contents_select_public_anon` passa a retornar **falso** para igrejas `pending`. Porém, em revisão isolada de `001100` (ou se a função helper voltasse a ser reutilizada de forma ambígua), o texto literal de `001100` ainda carregava a versão permissiva com `'pending'`.
-3. **Achado real remanescente mesmo após `001200` + `001300` (Privilégio de Coluna `anon` em `public.church_contents`):**
-   - Na migration `20261206000800_rls_policies_and_grants.sql` (linha 90), foi concedido privilégio amplo de tabela:
-     ```sql
-     GRANT SELECT ON public.church_contents TO anon, authenticated;
-     ```
-   - Ao contrário de `public.churches` (que recebeu `REVOKE SELECT ON public.churches FROM anon; GRANT SELECT (<colunas_públicas>) ON public.churches TO anon;` em `001100`), `public.church_contents` **nunca teve revogação/restrição de colunas para `anon`**.
-   - Consequência objetiva comprovada no `PGlite`: qualquer consulta direta sob `ROLE anon` em `public.church_contents` para uma igreja `verified` consegue selecionar colunas internas de autoria e estrutura (`author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id`).
+1. **Migration `20261206001100_stage2b_public_seo_invites_qr.sql` (linhas 100–157):**
+   - Criou `public.is_church_publicly_visible(p_church_id uuid)` aceitando `('verified', 'pending')` e vinculou `church_contents_select_public_anon` e `church_contents_select_authenticated` a essa função.
+2. **Migration `20261206001200_stage2b_b1_pending_hardening.sql` (linhas 66–80):**
+   - Já corrigiu em sequência `public.is_church_publicly_visible(uuid)` via `CREATE OR REPLACE FUNCTION` para exigir estritamente `c.verification_status = 'verified' AND c.deleted_at IS NULL`.
+3. **Achado real remanescente (`20261206000800` linha 90 — exposição de colunas internas para `ROLE anon`):**
+   - Ao contrário de `public.churches` (hardened em `001100`), `public.church_contents` manteve `GRANT SELECT ON public.church_contents TO anon, authenticated` em **todas as colunas**.
+   - Com isso, `ROLE anon` ainda consegue consultar diretamente `author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id` e demais colunas internas em conteúdos publicados de igrejas `verified`.
 
 ---
 
-## 2. Reprodução Controlada em Ambiente Isolado (`PGlite`)
+## 2. Proposta Definitiva de Migration Estritamente Aditiva (NÃO Aplicada)
 
-**Evidência executável automatizada:** `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` (executada via `npm run test:stage2b`).
-
-### 2.1 SQL Exato Utilizado na Reprodução
-```sql
--- Setup de teste em ambiente isolado (PGlite):
---   pendingChurchId  = 22222222-2222-4222-8222-222222222202 (Comunidade Vida Nova, verification_status = 'pending')
---   verifiedChurchId = 22222222-2222-4222-8222-222222222201 (Igreja Evangélica Esperança, verification_status = 'verified')
---   rejectedChurchId = b3a00000-0000-4000-8000-000000000102 (verification_status = 'rejected')
---   deletedChurchId  = b3a00000-0000-4000-8000-000000000103 (verification_status = 'verified', deleted_at IS NOT NULL)
-
--- Leituras sob ROLE anon:
-BEGIN;
-SET LOCAL ROLE anon;
-
-SELECT id, title FROM public.church_contents WHERE church_id = :pendingChurchId;
-SELECT id, title, author_account_id FROM public.church_contents WHERE church_id = :verifiedChurchId ORDER BY id;
-SELECT id, title FROM public.church_contents WHERE church_id = :rejectedChurchId;
-SELECT id, title FROM public.church_contents WHERE church_id = :deletedChurchId;
-
-ROLLBACK;
-
--- Verificação de privilégios de coluna para anon em public.church_contents:
-SELECT
-  has_column_privilege('anon', 'public.church_contents', 'author_account_id', 'SELECT') AS can_select_author,
-  has_column_privilege('anon', 'public.church_contents', 'last_edited_by_account_id', 'SELECT') AS can_select_editor,
-  has_column_privilege('anon', 'public.church_contents', 'unit_id', 'SELECT') AS can_select_unit,
-  has_column_privilege('anon', 'public.church_contents', 'ministry_id', 'SELECT') AS can_select_ministry;
-```
-
-### 2.2 Resultados Observados no `PGlite`
-
-| Cenário Testado | Cadeia `000100..001100` Isolada | Cadeia Completa Atual (`000100..001300`) | Observação |
-|---|---|---|---|
-| **Igreja `pending` com conteúdo publicado (`ROLE anon`)** | **RETORNADO (`1` linha — vazamento confirmado em `001100` isolada)** | **BLOQUEADO (`0` linhas)** | `001200` já sobrescreveu `is_church_publicly_visible()` para `'verified'`. |
-| **Igreja `verified` com conteúdo publicado (`ROLE anon`)** | Retornado | **Retornado (`>= 2` linhas), expondo `author_account_id`** | **Pendência real:** `has_column_privilege('anon', 'public.church_contents', 'author_account_id', 'SELECT') = true` (e também `last_edited_by_account_id`, `unit_id`, `ministry_id`). |
-| **Igreja `rejected` com conteúdo publicado (`ROLE anon`)** | Bloqueado (`0` linhas) | **BLOQUEADO (`0` linhas)** | Protegido. |
-| **Igreja `verified` soft-deleted (`deleted_at IS NOT NULL`) (`ROLE anon`)** | Bloqueado (`0` linhas) | **BLOQUEADO (`0` linhas)** | Protegido. |
-| **Gestor autorizado (`ROLE authenticated` + `14 elos`) em igreja `pending`** | Permitido | **PERMITIDO (`2` linhas: publicado + rascunho)** | Acesso da equipe da própria igreja preservado via `authorize_14_links`. |
-| **Usuário autenticado terceiro sem cargo (`ROLE authenticated`) em igreja `pending`** | Bloqueado | **BLOQUEADO (`0` linhas)** | Isolamento preservado. |
-
----
-
-## 3. Proposta Técnica de Migration Estritamente Aditiva (NÃO Aplicada / Aguardando Decisão do Fundador)
-
-Caso o fundador autorize em bloco futuro uma migration estritamente aditiva (ex.: `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql`), **sem editar `001100`, `001200` ou `001300`**, recomenda-se o SQL abaixo:
+Sugestão de nome caso autorizada expressamente pelo fundador:  
+`supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql`
 
 ```sql
--- PROPOSTA TÉCNICA SOMENTE PARA REVISÃO — NÃO CRIADA E NÃO APLICADA NESTA EXECUÇÃO
--- Objetivo: Blindagem defensiva completa de public.church_contents para ROLE anon (D2B-02 + Elo 11),
--- eliminando exposição de colunas internas (author_account_id, last_edited_by_account_id, unit_id, ministry_id)
--- e tornando a policy anônima auto-contida e inequívoca sem depender de comportamento histórico de 001100.
+-- ============================================================================
+-- PROPOSTA DEFINITIVA PARA DELIBERAÇÃO DO FUNDADOR — NÃO APLICADA / NÃO CRIADA
+-- Objetivo: Hardening completo de colunas e políticas RLS de public.church_contents
+-- para ROLE anon (D2B-02 + Elo 11), preservando ROLE authenticated + 14 Elos.
+-- ============================================================================
 
--- 1. Garantir por SECURITY DEFINER que is_church_publicly_visible aceite EXCLUSIVAMENTE igrejas 'verified' e não deletadas
+-- 1. Garantir que is_church_publicly_visible(uuid) aceite EXCLUSIVAMENTE 'verified' e não deletada
 CREATE OR REPLACE FUNCTION public.is_church_publicly_visible(p_church_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -99,9 +50,9 @@ $$;
 REVOKE ALL ON FUNCTION public.is_church_publicly_visible(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.is_church_publicly_visible(uuid) TO anon, authenticated, service_role;
 
--- 2. Restringir privilégios de coluna de public.church_contents para ROLE anon (Elo 11)
--- Preserva integridade de authenticated (equipe autorizada continua podendo ler todas as colunas permitidas pela RLS)
-REVOKE SELECT ON public.church_contents FROM anon;
+-- 2. Revogar SELECT irrestrito de PUBLIC/anon e conceder SELECT apenas nas 8 colunas públicas mínimas
+--    (Preserva integralmente GRANT SELECT, INSERT, UPDATE de ROLE authenticated da 000800)
+REVOKE SELECT ON public.church_contents FROM PUBLIC, anon;
 GRANT SELECT (
   id,
   church_id,
@@ -109,13 +60,11 @@ GRANT SELECT (
   title,
   body,
   media_urls,
-  is_published,
   published_at,
-  created_at,
   updated_at
 ) ON public.church_contents TO anon;
 
--- 3. Tornar a política de leitura anônima auto-contida e explícita para 'verified'
+-- 3. Política anônima estritamente para conteúdos publicados e não deletados de igrejas 'verified'
 DROP POLICY IF EXISTS church_contents_select_public_anon ON public.church_contents;
 CREATE POLICY church_contents_select_public_anon ON public.church_contents
   FOR SELECT TO anon
@@ -125,11 +74,7 @@ CREATE POLICY church_contents_select_public_anon ON public.church_contents
     AND public.is_church_publicly_visible(church_id)
   );
 
--- 4. Política autenticada preservada:
---    - Qualquer usuário autenticado ativo lê conteúdo publicado APENAS de igreja 'verified';
---    - Gestor / equipe autorizada pelos 14 elos (authorize_14_links) continua lendo todos os conteúdos
---      (rascunhos, publicados e conteúdos da própria igreja mesmo em status 'pending'),
---      desde que a igreja e o usuário não estejam deletados.
+-- 4. Política autenticada preservando acesso institucional (14 Elos) inclusive para igrejas 'pending'
 DROP POLICY IF EXISTS church_contents_select_authenticated ON public.church_contents;
 CREATE POLICY church_contents_select_authenticated ON public.church_contents
   FOR SELECT TO authenticated
@@ -160,7 +105,55 @@ CREATE POLICY church_contents_select_authenticated ON public.church_contents
   );
 ```
 
-### Como a Proposta Preserva Todo Acesso Autorizado e Evita Regressões
-1. **Acesso público de igrejas `verified`:** `anon` e o SSR de `apps/web-public` (`resolve_public_church_by_slug`) continuam lendo todos os conteúdos publicados e campos públicos necessários (`id`, `church_id`, `content_type`, `title`, `body`, `media_urls`, `published_at`, `updated_at`), sem expor `author_account_id` ou `last_edited_by_account_id` via PostgREST direto.
-2. **Acesso autenticado autorizado a conteúdos de igrejas `pending`:** `church_contents_select_authenticated` mantém a ramificação `OR public.authorize_14_links('church_admin', church_id, unit_id, ministry_id, 'church_contents', 'manage_contents', 'read', 'authorized_team', ...)`. Dentro de `authorize_14_links` (`000700`), a validação verifica conta ativa, vínculo institucional `active` e permissão efetiva nos 14 elos **sem bloquear `verification_status = 'pending'`**, exigindo apenas `c.deleted_at IS NULL`. Assim, fundadores e gestores da igreja `pending` mantêm gestão dos próprios conteúdos e rascunhos no painel autenticado, enquanto `ROLE anon` e usuários autenticados externos à equipe têm acesso **totalmente negado** (`0` linhas).
-3. **Compatibilidade com Etapas 1 e 2:** nenhuma assinatura de função, tabela ou fluxo administrativo existente é alterada; `GRANT SELECT ON public.church_contents TO authenticated` da `000800` permanece intacto.
+---
+
+## 3. Justificativa por Privilégio Concedido ou Revogado
+
+| Objeto / Coluna em `public.church_contents` | Decisão para `ROLE anon` | Decisão para `ROLE authenticated` | Justificativa Técnica |
+|---|---|---|---|
+| `id`, `content_type`, `title`, `body`, `media_urls`, `published_at`, `updated_at` | **Concedido (`GRANT SELECT`)** | Mantido | Conjunto exato de atributos exibidos na página pública SSR `/igrejas/[slug]` e retornados pela RPC `resolve_public_church_by_slug(text)`. |
+| `church_id` | **Concedido (`GRANT SELECT`)** | Mantido | Necessário para junções ou filtros públicos por igreja verificada, espelhando `public.churches(id)`. |
+| `author_account_id`, `last_edited_by_account_id` | **Revogado (`42501 permission denied`)** | Mantido (equipe autorizada) | UUIDs internos de contas da plataforma/equipe pastoral não devem ser enumeráveis nem correlacionáveis por usuários anônimos (`Elo 11`). |
+| `unit_id`, `ministry_id` | **Revogado (`42501 permission denied`)** | Mantido (equipe autorizada) | Metadados internos de segmentação estrutural usados pelos 14 Elos; o SSR público não depende deles. |
+| `is_published`, `deleted_at`, `created_at` | **Revogado (`42501 permission denied`)** | Mantido (equipe autorizada) | O filtro `deleted_at IS NULL AND is_published = true` é imposto internamente pela RLS; `anon` só enxerga registros publicados ativos. |
+| `INSERT`, `UPDATE`, `DELETE` | **Negado** | `INSERT`/`UPDATE` conforme `000800` + `14 Elos` | Mantém imutabilidade para visitantes anônimos e escrita restrita à equipe institucional autorizada. |
+
+---
+
+## 4. Verificação Empírica de Impacto sobre RLS, Views, RPCs e SSR
+
+Todos os impactos abaixo foram **validados empiricamente** (não presumidos) pela suíte comparativa `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` executada em duas instâncias isoladas `PGlite` (`dbBefore` = `000100..001300` atual; `dbAfter` = `000100..001300` + SQL proposta aplicada somente em memória):
+
+1. **Avaliação das políticas RLS sem conceder `deleted_at`/`is_published` a `anon`:**
+   - **Comprovado no `PGlite`:** `SELECT id, church_id, content_type, title, body FROM public.church_contents` sob `ROLE anon` continua executando sem erro e filtrando `deleted_at IS NULL AND is_published = true` via `church_contents_select_public_anon`, pois o PostgreSQL avalia a expressão `USING (...)` sem exigir `SELECT` do chamador sobre colunas não projetadas/referenciadas na consulta externa.
+2. **RPC `SECURITY DEFINER` (`public.resolve_public_church_by_slug`) e SSR `apps/web-public`:**
+   - **Comprovado no `PGlite`:** a RPC `resolve_public_church_by_slug` executa com privilégios do proprietário (`postgres`) e segue retornando exatamente os mesmos conteúdos para `verified` e `[]` para `pending`, preservando `listVerifiedDirectoryChurches` e `listVerifiedSitemapChurches`.
+3. **Views existentes (`public_churches_directory_view`, `public_churches_sitemap_view`, `public_profiles_directory_view`, `public_artists_directory_view`):**
+   - Nenhuma view do schema lê `public.church_contents`; todas foram testadas após aplicação em `dbAfter` e permaneceram 100% funcionais.
+4. **`ROLE authenticated` e acesso de gestores em igrejas `pending` (14 Elos):**
+   - **Comprovado no `PGlite`:** `REVOKE SELECT ... FROM PUBLIC, anon` executado como `postgres` **não afeta** `ROLE authenticated`; gestores autorizados (via `authorize_14_links`) em igreja `pending` continuam lendo publicados e rascunhos (inclusive `author_account_id`), criando via `/api/churches/:churchId/contents` (`201`) e listando (`200`), enquanto usuários autenticados sem vínculo seguem recebendo `0` linhas.
+
+---
+
+## 5. Resultados dos Testes Comparativos Antes × Depois (`tests/stage2b/03c-church-contents-hardening-comparative.test.ts`)
+
+| Cenário Comparativo | Antes (`dbBefore`: `000100..001300`) | Depois (`dbAfter`: proposta em memória) | Status |
+|---|---|---|---|
+| `ROLE anon`: `has_column_privilege` em `author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id` | **`true`** (exposto) | **`false`** (protegido) | **VALIDADO** |
+| `ROLE anon`: `SELECT author_account_id` / `SELECT last_edited_by_account_id, unit_id, ministry_id` / `SELECT *` em `church_contents` | Retorna linhas `verified` com UUID interno | Rejeitado com **`permission denied for table church_contents` (`42501`)** | **VALIDADO** |
+| `ROLE anon`: `SELECT` das 8 colunas públicas em igreja `verified` | Retorna somente publicados (`0` rascunhos) | **Idêntico** (`Culto Público Verificado Comparativo`, `0` rascunhos) | **VALIDADO** |
+| `ROLE anon`: leitura de conteúdos em igreja `pending` | `0` linhas (`001200` ativo) | **`0` linhas** | **VALIDADO** |
+| Gestor `authenticated` (`14 Elos`) lendo publicados + rascunhos da própria igreja `pending` | `2` linhas (com `author_account_id`) | **Idêntico** (`2` linhas, `has_column_privilege` preservado) | **VALIDADO** |
+| Líder com escopo restrito (`louvorLeaderId`) vs usuário autenticado sem vínculo em `pending` e rascunhos `verified` | `0` linhas | **`0` linhas** | **VALIDADO** |
+| Regressão SSR (`resolvePublicChurchBySlug`), views públicas (`directory`, `sitemap`, `profiles`, `artists`) e API `handleStage2bRequest` (`POST`/`GET /api/churches/:id/contents`) | Funcional | **100% Idêntico / Funcional** | **VALIDADO** |
+
+---
+
+## 6. Riscos e Limitações Ainda Existentes
+
+1. **Comportamento de consultas PostgREST diretas por `ROLE anon` (`SELECT *` ou `WHERE is_published = true`):**
+   - Com a restrição de colunas proposta, qualquer cliente anônimo que tentar `SELECT *` ou filtrar explicitamente por `is_published`, `deleted_at`, `created_at`, `unit_id`, `ministry_id` ou `author_account_id` diretamente em `/rest/v1/church_contents` receberá erro PostgreSQL `42501 permission denied`. Esse é o comportamento desejado de defesa em profundidade (análogo ao de `public.churches`), exigindo que clientes anônimos utilizem apenas a projeção explícita das 8 colunas públicas ou a RPC `resolve_public_church_by_slug(text)`.
+2. **Histórico literal de `001100`:**
+   - Como migrations já publicadas não são editadas retroativamente sem autorização, `20261206001100` mantém seu texto original no histórico (mitigado por `001200` na execução sequencial completa e reforçado caso a migration `001400` seja autorizada).
+3. **Limites de execução externa ainda não cobertos no sandbox:**
+   - Testes executados em `PGlite` local (não contra Postgres remoto Supabase), sem runtime `deno` instalado (`DENO_NOT_INSTALLED`) e sem teste HTTP contra servidor Next.js real (`next start`) nem CI no GitHub Actions.
