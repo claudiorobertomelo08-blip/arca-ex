@@ -25,6 +25,15 @@ import {
   type RouteSecurityClass,
   type VerifiedSessionClaims,
 } from '../../../supabase/functions/_shared/security.ts';
+import {
+  ARK_CONSUMER_SESSION_COOKIE_NAME,
+  ARK_ORIGIN_COOKIE_NAME,
+  consumeOriginContextEnvelope,
+  createAuthConsumerAdapter,
+  parseOriginInput,
+  sealOriginContextEnvelope,
+  validateOriginAgainstDb,
+} from './authConsumerAdapter.ts';
 import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from '../stage2/crypto.ts';
 import type { Stage2Db } from '../stage2/db.ts';
 import {
@@ -33,6 +42,7 @@ import {
 } from '../shared/churchManagementHandlers.ts';
 
 export const ARK_INVITE_COOKIE_NAME = 'ark_invite_ctx';
+export { ARK_CONSUMER_SESSION_COOKIE_NAME, ARK_ORIGIN_COOKIE_NAME };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RAW_INVITE_CODE_REGEX = /^[A-Za-z0-9_-]{16,128}$/;
@@ -50,6 +60,10 @@ const FORBIDDEN_CLIENT_INVITE_FIELDS = [
 
 const defaultNonceStore = new InviteStateNonceStore();
 
+export function getSharedStage2bNonceStore(): InviteStateNonceStore {
+  return defaultNonceStore;
+}
+
 export interface Stage2bRouterContext {
   db: Stage2Db;
   rateLimiter: SlidingWindowRateLimiter;
@@ -58,6 +72,7 @@ export interface Stage2bRouterContext {
   nowMs?: number;
   inviteSecretsOverride?: Partial<InviteServerSecrets>;
   inviteStateTtlMs?: number;
+  preferRemoteGoTrue?: boolean;
 }
 
 function getClientKey(req: Request, fallbackSub?: string): string {
@@ -695,5 +710,849 @@ export async function handleStage2bRequest(
     }
   }
 
+  // 7. Bloco B4 Consumer Auth & Origin Context Endpoints (/api/auth/consumer/*)
+  if (pathname.startsWith('/api/auth/consumer/')) {
+    return handleConsumerAuthRoute(req, url, pathname, method, {
+      ...ctx,
+      config,
+      nowMs,
+      nonceStore,
+    });
+  }
+
   return jsonNoStoreResponse({ error: 'API_ROUTE_NOT_FOUND' }, 404);
+}
+
+function buildNamedHttpOnlyCookie(
+  req: Request,
+  url: URL,
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+): string {
+  const secureFlag = isHttpsRequest(req, url) ? '; Secure' : '';
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secureFlag}`;
+}
+
+function clearNamedHttpOnlyCookie(req: Request, url: URL, name: string): string {
+  return buildNamedHttpOnlyCookie(req, url, name, '', 0);
+}
+
+function jsonConsumerAuthResponse(
+  body: unknown,
+  status: number,
+  opts: { cookies?: string[]; headers?: Record<string, string> } = {},
+): Response {
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Robots-Tag': 'noindex, nofollow',
+  });
+  if (opts.headers) {
+    for (const [k, v] of Object.entries(opts.headers)) {
+      headers.set(k, v);
+    }
+  }
+  for (const cookie of opts.cookies ?? []) {
+    headers.append('Set-Cookie', cookie);
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function redirectConsumerAuthResponse(
+  relativeLocation: string,
+  opts: { cookies?: string[] } = {},
+): Response {
+  // Defense-in-depth invariant: Location MUST be strictly relative starting with single '/'
+  const safeLoc =
+    relativeLocation.startsWith('/') &&
+    !relativeLocation.startsWith('//') &&
+    !relativeLocation.includes('://') &&
+    !/[\r\n\0\\]/.test(relativeLocation)
+      ? relativeLocation
+      : '/';
+
+  const headers = new Headers({
+    Location: safeLoc,
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Robots-Tag': 'noindex, nofollow',
+  });
+  for (const cookie of opts.cookies ?? []) {
+    headers.append('Set-Cookie', cookie);
+  }
+  return new Response(null, { status: 303, headers });
+}
+
+function hasRawInviteCodeQueryParam(url: URL): boolean {
+  return (
+    url.searchParams.has('c') ||
+    url.searchParams.has('inviteCode') ||
+    url.searchParams.has('invite_code')
+  );
+}
+
+async function resolveAndSealOptionalOrigin(params: {
+  req: Request;
+  url: URL;
+  body: Record<string, unknown>;
+  ctx: Stage2bRouterContext & {
+    config: Stage2RuntimeConfig;
+    nowMs: number;
+    nonceStore: InviteStateNonceStore;
+  };
+  boundSub?: string | null;
+}): Promise<
+  | {
+      ok: true;
+      originSealed: boolean;
+      cookieHeader?: string;
+      safeRedirectPath: string;
+      church: {
+        id: string;
+        slug: string;
+        name: string;
+        verificationStatus: 'verified' | 'pending';
+      } | null;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      cookies: string[];
+    }
+> {
+  const { req, url, body, ctx } = params;
+  const rawOrigin = typeof body.origin === 'string' ? body.origin : undefined;
+  const rawChurchId = typeof body.churchId === 'string' ? body.churchId : undefined;
+  const rawChurchSlug = typeof body.churchSlug === 'string' ? body.churchSlug : undefined;
+
+  if (rawOrigin === undefined && rawChurchId === undefined && rawChurchSlug === undefined) {
+    return { ok: true, originSealed: false, safeRedirectPath: '/', church: null };
+  }
+
+  let secrets: InviteServerSecrets;
+  try {
+    secrets = getInviteServerSecrets(ctx.inviteSecretsOverride);
+  } catch (err) {
+    return {
+      ok: false,
+      status: 503,
+      error: redactInviteSecrets(
+        err instanceof Error ? err.message : 'ARKA_AUTH_STATE_SECRET_NOT_CONFIGURED',
+      ),
+      cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)],
+    };
+  }
+
+  // Optional invite proof bridge strictly from server-sealed HttpOnly ark_invite_ctx cookie
+  let bridgedServerProof: string | null = null;
+  let bridgedFlow: 'seo_public' | 'institutional_invite_qr' = 'seo_public';
+  const inviteCookie = readCookieValue(req.headers.get('cookie'), ARK_INVITE_COOKIE_NAME);
+  if (inviteCookie) {
+    try {
+      const inviteEnvelope = await verifyAndUnsealInviteStateEnvelope(
+        inviteCookie,
+        secrets.authStateSecret,
+        { nowMs: ctx.nowMs },
+      );
+      if (
+        inviteEnvelope.flow === 'institutional_invite_qr' &&
+        typeof inviteEnvelope.serverProof === 'string' &&
+        /^[0-9a-f]{64}$/i.test(inviteEnvelope.serverProof)
+      ) {
+        bridgedServerProof = inviteEnvelope.serverProof;
+        bridgedFlow = 'institutional_invite_qr';
+      }
+    } catch {
+      bridgedServerProof = null;
+    }
+  }
+
+  const validation = await validateOriginAgainstDb(ctx.db, {
+    originPath: rawOrigin ?? null,
+    churchId: rawChurchId ?? null,
+    churchSlug: rawChurchSlug ?? null,
+    flow: bridgedServerProof ? bridgedFlow : 'seo_public',
+    hasValidInviteServerProof: Boolean(bridgedServerProof),
+  });
+
+  if (!validation.valid) {
+    return {
+      ok: false,
+      status: 400,
+      error: validation.rejectionReason ?? 'INVALID_OR_UNSAFE_ORIGIN',
+      cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)],
+    };
+  }
+
+  if (!validation.churchId || !validation.churchSlug || !validation.churchName) {
+    return {
+      ok: true,
+      originSealed: false,
+      cookieHeader: clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+      safeRedirectPath: '/',
+      church: null,
+    };
+  }
+
+  const ttlMs = ctx.inviteStateTtlMs ?? 15 * 60_000;
+  const { sealedToken } = await sealOriginContextEnvelope(
+    {
+      churchId: validation.churchId,
+      churchSlug: validation.churchSlug,
+      flow: validation.flow ?? 'seo_public',
+      serverProof:
+        validation.flow === 'institutional_invite_qr' ? bridgedServerProof : null,
+      boundSub: params.boundSub ?? null,
+      nowMs: ctx.nowMs,
+      ttlMs,
+    },
+    secrets,
+  );
+
+  return {
+    ok: true,
+    originSealed: true,
+    cookieHeader: buildNamedHttpOnlyCookie(
+      req,
+      url,
+      ARK_ORIGIN_COOKIE_NAME,
+      sealedToken,
+      Math.floor(ttlMs / 1000),
+    ),
+    safeRedirectPath: validation.safeRedirectPath,
+    church: {
+      id: validation.churchId,
+      slug: validation.churchSlug,
+      name: validation.churchName,
+      verificationStatus: validation.verificationStatus ?? 'verified',
+    },
+  };
+}
+
+async function handleConsumerAuthRoute(
+  req: Request,
+  url: URL,
+  pathname: string,
+  method: string,
+  ctx: Stage2bRouterContext & {
+    config: Stage2RuntimeConfig;
+    nowMs: number;
+    nonceStore: InviteStateNonceStore;
+  },
+): Promise<Response> {
+  if (hasRawInviteCodeQueryParam(url) || url.searchParams.has('code') && pathname !== '/api/auth/consumer/callback') {
+    return jsonConsumerAuthResponse(
+      { error: 'FORBIDDEN_RAW_CODE_IN_QUERY_STRING' },
+      400,
+      {
+        cookies: [
+          clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_INVITE_COOKIE_NAME),
+        ],
+      },
+    );
+  }
+
+  if (pathname === '/api/auth/consumer/callback') {
+    return handleConsumerAuthCallbackRequest(req, ctx);
+  }
+
+  if (pathname === '/api/auth/consumer/origin') {
+    if (method === 'GET') {
+      const originCookie = readCookieValue(req.headers.get('cookie'), ARK_ORIGIN_COOKIE_NAME);
+      if (!originCookie) {
+        return jsonConsumerAuthResponse({ present: false, safeRedirectPath: '/' }, 200);
+      }
+      let secrets: InviteServerSecrets;
+      try {
+        secrets = getInviteServerSecrets(ctx.inviteSecretsOverride);
+      } catch {
+        return jsonConsumerAuthResponse(
+          { error: 'ORIGIN_STATE_SECRET_NOT_CONFIGURED' },
+          503,
+        );
+      }
+      try {
+        const envelope = await verifyAndUnsealInviteStateEnvelope(
+          originCookie,
+          secrets.authStateSecret,
+          { nowMs: ctx.nowMs },
+        );
+        const validation = await validateOriginAgainstDb(ctx.db, {
+          churchId: envelope.churchId,
+          churchSlug: envelope.churchSlug ?? null,
+          flow: envelope.flow,
+          hasValidInviteServerProof: Boolean(envelope.serverProof),
+        });
+        if (!validation.valid || !validation.churchId) {
+          return jsonConsumerAuthResponse(
+            { present: false, safeRedirectPath: '/' },
+            200,
+            { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+          );
+        }
+        return jsonConsumerAuthResponse(
+          {
+            present: true,
+            flow: validation.flow,
+            safeRedirectPath: validation.safeRedirectPath,
+            church: {
+              id: validation.churchId,
+              slug: validation.churchSlug,
+              name: validation.churchName,
+              verificationStatus: validation.verificationStatus,
+            },
+          },
+          200,
+        );
+      } catch {
+        return jsonConsumerAuthResponse(
+          { present: false, safeRedirectPath: '/' },
+          200,
+          { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+        );
+      }
+    }
+
+    if (method !== 'POST') {
+      return jsonConsumerAuthResponse(
+        { error: 'METHOD_NOT_ALLOWED' },
+        405,
+        { headers: { Allow: 'GET, POST' } },
+      );
+    }
+
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (hasForbiddenClientInviteField(url, body)) {
+      return jsonConsumerAuthResponse(
+        { error: 'FORBIDDEN_CLIENT_SUPPLIED_INVITE_MATERIAL' },
+        400,
+        { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+      );
+    }
+
+    const resolved = await resolveAndSealOptionalOrigin({ req, url, body, ctx });
+    if (!resolved.ok) {
+      return jsonConsumerAuthResponse(
+        { error: resolved.error, safeRedirectPath: '/' },
+        resolved.status,
+        { cookies: resolved.cookies },
+      );
+    }
+
+    return jsonConsumerAuthResponse(
+      {
+        ok: true,
+        valid: true,
+        originSealed: resolved.originSealed,
+        safeRedirectPath: resolved.safeRedirectPath,
+        church: resolved.church,
+      },
+      200,
+      { cookies: resolved.cookieHeader ? [resolved.cookieHeader] : [] },
+    );
+  }
+
+  if (pathname === '/api/auth/consumer/session') {
+    if (method !== 'GET') {
+      return jsonConsumerAuthResponse(
+        { error: 'METHOD_NOT_ALLOWED' },
+        405,
+        { headers: { Allow: 'GET' } },
+      );
+    }
+    const token =
+      extractBearerToken(req) ??
+      readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME);
+    if (!token) {
+      return jsonConsumerAuthResponse({ authenticated: false }, 401);
+    }
+    try {
+      const claims = await verifyHs256Jwt(token, ctx.config.jwtSecret, {
+        nowSeconds: Math.floor(ctx.nowMs / 1000),
+        jwtConfig: ctx.config.jwtConfig,
+      });
+      const capCheck = assertRouteCapability(
+        claims,
+        'mobile_or_web_consumer',
+        ctx.config.jwtConfig,
+      );
+      if (!capCheck.allowed || claims.capability !== 'web_consumer') {
+        return jsonConsumerAuthResponse(
+          { authenticated: false, error: 'FORBIDDEN_CAPABILITY' },
+          403,
+        );
+      }
+      const rows = await ctx.db.asService(async (q) =>
+        q<{
+          id: string;
+          person_ref: string;
+          status: string;
+          auth_providers: string[];
+          email_verified_at: string | null;
+          deleted_at: string | null;
+        }>(
+          `SELECT id::text, person_ref::text, status::text, auth_providers,
+                  email_verified_at::text, deleted_at::text
+           FROM public.accounts WHERE id = $1::uuid LIMIT 1`,
+          [claims.sub],
+        ),
+      );
+      const account = rows[0];
+      if (
+        !account ||
+        account.deleted_at !== null ||
+        account.status !== 'active' ||
+        !account.email_verified_at
+      ) {
+        return jsonConsumerAuthResponse(
+          { authenticated: false, error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED' },
+          401,
+        );
+      }
+      return jsonConsumerAuthResponse(
+        {
+          authenticated: true,
+          capability: claims.capability,
+          aud: claims.aud,
+          aal: claims.aal,
+          account: {
+            id: account.id,
+            personRef: account.person_ref,
+            status: account.status,
+            authProviders: account.auth_providers,
+          },
+        },
+        200,
+      );
+    } catch {
+      return jsonConsumerAuthResponse(
+        { authenticated: false, error: 'UNAUTHORIZED_INVALID_TOKEN' },
+        401,
+      );
+    }
+  }
+
+  if (pathname === '/api/auth/consumer/logout') {
+    if (method !== 'POST') {
+      return jsonConsumerAuthResponse(
+        { error: 'METHOD_NOT_ALLOWED' },
+        405,
+        { headers: { Allow: 'POST' } },
+      );
+    }
+    return jsonConsumerAuthResponse(
+      { ok: true, message: 'Sessão encerrada com segurança.' },
+      200,
+      {
+        cookies: [
+          clearNamedHttpOnlyCookie(req, url, ARK_CONSUMER_SESSION_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_INVITE_COOKIE_NAME),
+        ],
+      },
+    );
+  }
+
+  if (method !== 'POST') {
+    return jsonConsumerAuthResponse(
+      { error: 'METHOD_NOT_ALLOWED' },
+      405,
+      { headers: { Allow: 'POST' } },
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (hasForbiddenClientInviteField(url, body)) {
+    return jsonConsumerAuthResponse(
+      { error: 'FORBIDDEN_CLIENT_SUPPLIED_INVITE_MATERIAL' },
+      400,
+      { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+    );
+  }
+
+  const adapter = createAuthConsumerAdapter({
+    db: ctx.db,
+    config: ctx.config,
+    preferRemoteGoTrue: ctx.preferRemoteGoTrue,
+  });
+
+  if (pathname === '/api/auth/consumer/recover') {
+    const emailRaw = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const ipLimit = ctx.rateLimiter.check('auth_recovery', `rec_ip:${getClientKey(req)}`, ctx.nowMs);
+    if (!ipLimit.allowed) {
+      return rateLimit429Response(ipLimit, {
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+      });
+    }
+    if (emailRaw) {
+      const targetLimit = ctx.rateLimiter.check(
+        'auth_recovery',
+        `rec_target:${emailRaw}`,
+        ctx.nowMs,
+      );
+      if (!targetLimit.allowed) {
+        return rateLimit429Response(targetLimit, {
+          'Referrer-Policy': 'no-referrer',
+          'X-Robots-Tag': 'noindex, nofollow',
+        });
+      }
+    }
+
+    const result = await adapter.requestRecovery({
+      email: typeof body.email === 'string' ? body.email : '',
+      nowMs: ctx.nowMs,
+    });
+
+    if (!result.ok) {
+      return jsonConsumerAuthResponse(
+        { error: result.error, message: result.message },
+        result.status,
+      );
+    }
+
+    // Strict anti-enumeration HTTP payload (never exposes internalReason)
+    return jsonConsumerAuthResponse(
+      { ok: true, message: result.message },
+      result.status,
+    );
+  }
+
+  if (pathname === '/api/auth/consumer/signup') {
+    const rl = ctx.rateLimiter.check('auth_signup', `signup:${getClientKey(req)}`, ctx.nowMs);
+    if (!rl.allowed) {
+      return rateLimit429Response(rl, {
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+      });
+    }
+
+    const originResolution = await resolveAndSealOptionalOrigin({ req, url, body, ctx });
+    if (!originResolution.ok) {
+      return jsonConsumerAuthResponse(
+        { error: originResolution.error, safeRedirectPath: '/' },
+        originResolution.status,
+        { cookies: originResolution.cookies },
+      );
+    }
+
+    const result = await adapter.signupWithEmail({
+      email: typeof body.email === 'string' ? body.email : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      requireEmailVerification: body.requireEmailVerification === true,
+      nowMs: ctx.nowMs,
+    });
+
+    const cookies: string[] = [];
+    if (originResolution.cookieHeader) {
+      cookies.push(originResolution.cookieHeader);
+    }
+    if (result.ok && result.accessToken) {
+      cookies.push(
+        buildNamedHttpOnlyCookie(
+          req,
+          url,
+          ARK_CONSUMER_SESSION_COOKIE_NAME,
+          result.accessToken,
+          result.expiresInSeconds ?? 3600,
+        ),
+      );
+    }
+
+    return jsonConsumerAuthResponse(
+      {
+        ok: result.ok,
+        mode: result.mode,
+        outcome: result.outcome,
+        message: result.message,
+        ...(result.error ? { error: result.error } : {}),
+        ...(result.account ? { account: result.account } : {}),
+        ...(result.sandboxVerificationCode
+          ? { sandboxVerificationCode: result.sandboxVerificationCode }
+          : {}),
+        callbackPath:
+          result.outcome === 'authenticated' ? '/auth/callback?flow=signup' : null,
+      },
+      result.status,
+      { cookies },
+    );
+  }
+
+  if (pathname === '/api/auth/consumer/login') {
+    const rl = ctx.rateLimiter.check('auth_login', `login:${getClientKey(req)}`, ctx.nowMs);
+    if (!rl.allowed) {
+      return rateLimit429Response(rl, {
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+      });
+    }
+
+    const originResolution = await resolveAndSealOptionalOrigin({ req, url, body, ctx });
+    if (!originResolution.ok) {
+      return jsonConsumerAuthResponse(
+        { error: originResolution.error, safeRedirectPath: '/' },
+        originResolution.status,
+        { cookies: originResolution.cookies },
+      );
+    }
+
+    const result = await adapter.loginWithEmail({
+      email: typeof body.email === 'string' ? body.email : '',
+      password: typeof body.password === 'string' ? body.password : '',
+      nowMs: ctx.nowMs,
+    });
+
+    const cookies: string[] = [];
+    if (originResolution.cookieHeader) {
+      cookies.push(originResolution.cookieHeader);
+    }
+    if (result.ok && result.accessToken) {
+      cookies.push(
+        buildNamedHttpOnlyCookie(
+          req,
+          url,
+          ARK_CONSUMER_SESSION_COOKIE_NAME,
+          result.accessToken,
+          result.expiresInSeconds ?? 3600,
+        ),
+      );
+    }
+
+    return jsonConsumerAuthResponse(
+      {
+        ok: result.ok,
+        mode: result.mode,
+        outcome: result.outcome,
+        message: result.message,
+        ...(result.error ? { error: result.error } : {}),
+        ...(result.account ? { account: result.account } : {}),
+        callbackPath: result.ok ? '/auth/callback?flow=login' : null,
+      },
+      result.status,
+      { cookies },
+    );
+  }
+
+  if (pathname === '/api/auth/consumer/oauth') {
+    const rl = ctx.rateLimiter.check('auth_login', `oauth:${getClientKey(req)}`, ctx.nowMs);
+    if (!rl.allowed) {
+      return rateLimit429Response(rl, {
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+      });
+    }
+
+    const originResolution = await resolveAndSealOptionalOrigin({ req, url, body, ctx });
+    if (!originResolution.ok) {
+      return jsonConsumerAuthResponse(
+        { error: originResolution.error, safeRedirectPath: '/' },
+        originResolution.status,
+        { cookies: originResolution.cookies },
+      );
+    }
+
+    const result = await adapter.authenticateWithGoogleOAuth({
+      email: typeof body.email === 'string' ? body.email : '',
+      emailVerified: body.emailVerified === true,
+      providerSubject: typeof body.providerSubject === 'string' ? body.providerSubject : '',
+      displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      nowMs: ctx.nowMs,
+    });
+
+    const cookies: string[] = [];
+    if (originResolution.cookieHeader) {
+      cookies.push(originResolution.cookieHeader);
+    }
+    if (result.ok && result.accessToken) {
+      cookies.push(
+        buildNamedHttpOnlyCookie(
+          req,
+          url,
+          ARK_CONSUMER_SESSION_COOKIE_NAME,
+          result.accessToken,
+          result.expiresInSeconds ?? 3600,
+        ),
+      );
+    }
+
+    return jsonConsumerAuthResponse(
+      {
+        ok: result.ok,
+        mode: result.mode,
+        outcome: result.outcome,
+        message: result.message,
+        ...(result.error ? { error: result.error } : {}),
+        ...(result.account ? { account: result.account } : {}),
+        callbackPath: result.ok ? '/auth/callback?flow=google' : null,
+      },
+      result.status,
+      { cookies },
+    );
+  }
+
+  return jsonConsumerAuthResponse({ error: 'API_ROUTE_NOT_FOUND' }, 404);
+}
+
+/**
+ * Shared Stage 2B Consumer Auth Callback handler (/auth/callback).
+ * Consumes sealed ark_origin_ctx (single-use nonce), re-validates destination
+ * church in PostgreSQL (rejecting open redirects, rejected/deleted churches),
+ * NEVER creates silent church_memberships, and emits Referrer-Policy: no-referrer,
+ * Cache-Control: no-store, X-Robots-Tag: noindex, nofollow.
+ */
+export async function handleConsumerAuthCallbackRequest(
+  req: Request,
+  ctx: Omit<Stage2bRouterContext, 'rateLimiter'> & { rateLimiter?: SlidingWindowRateLimiter },
+): Promise<Response> {
+  const url = new URL(req.url, 'http://localhost');
+  const config = ctx.config ?? getStage2RuntimeConfig();
+  const nowMs = ctx.nowMs ?? Date.now();
+  const nonceStore = ctx.nonceStore ?? defaultNonceStore;
+
+  // 1. Block raw invite codes in URL query string
+  if (hasRawInviteCodeQueryParam(url)) {
+    return jsonConsumerAuthResponse(
+      { error: 'FORBIDDEN_RAW_CODE_IN_QUERY_STRING', safeRedirectPath: '/' },
+      400,
+      {
+        cookies: [
+          clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME),
+          clearNamedHttpOnlyCookie(req, url, ARK_INVITE_COOKIE_NAME),
+        ],
+      },
+    );
+  }
+
+  // 2. Strictly reject any raw Open Redirect attempts in callback query params
+  for (const paramName of ['next', 'origin', 'redirectTo', 'redirect_to']) {
+    const val = url.searchParams.get(paramName);
+    if (val !== null && val.trim() !== '') {
+      const parsed = parseOriginInput(val);
+      if (parsed.kind === 'blocked') {
+        await ctx.db
+          .asService((q) =>
+            q(
+              `SELECT public.log_security_event(NULL, $1, 'auth_callback', NULL, NULL, 'denied', $2::jsonb)`,
+              [
+                'auth_callback_open_redirect_blocked',
+                JSON.stringify(
+                  sanitizeAuditMetadata({
+                    reason: parsed.rejectionReason ?? 'OPEN_REDIRECT_BLOCKED',
+                    param: paramName,
+                  }),
+                ),
+              ],
+            ),
+          )
+          .catch(() => {});
+
+        return jsonConsumerAuthResponse(
+          {
+            error: parsed.rejectionReason ?? 'OPEN_REDIRECT_BLOCKED',
+            safeRedirectPath: '/',
+          },
+          400,
+          { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+        );
+      }
+    }
+  }
+
+  // 3. Optional isolated sandbox email verification callback (?sandbox_verify=...)
+  const cookiesToSet: string[] = [];
+  let sessionToken =
+    extractBearerToken(req) ??
+    readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME);
+
+  const sandboxVerifyCode = url.searchParams.get('sandbox_verify');
+  if (sandboxVerifyCode) {
+    const adapter = createAuthConsumerAdapter({
+      db: ctx.db,
+      config,
+      preferRemoteGoTrue: ctx.preferRemoteGoTrue,
+    });
+    const verified = await adapter.confirmEmailVerification({
+      verificationCode: sandboxVerifyCode,
+      nowMs,
+    });
+    if (!verified.ok || !verified.accessToken) {
+      return jsonConsumerAuthResponse(
+        { error: verified.error ?? 'INVALID_OR_EXPIRED_VERIFICATION_CODE' },
+        verified.status,
+        { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+      );
+    }
+    sessionToken = verified.accessToken;
+    cookiesToSet.push(
+      buildNamedHttpOnlyCookie(
+        req,
+        url,
+        ARK_CONSUMER_SESSION_COOKIE_NAME,
+        verified.accessToken,
+        verified.expiresInSeconds ?? 3600,
+      ),
+    );
+  }
+
+  // 4. Verify active web_consumer session
+  if (!sessionToken) {
+    return redirectConsumerAuthResponse('/entrar', { cookies: cookiesToSet });
+  }
+
+  let claims: VerifiedSessionClaims;
+  try {
+    claims = await verifyHs256Jwt(sessionToken, config.jwtSecret, {
+      nowSeconds: Math.floor(nowMs / 1000),
+      jwtConfig: config.jwtConfig,
+    });
+  } catch {
+    return redirectConsumerAuthResponse('/entrar', {
+      cookies: [
+        ...cookiesToSet,
+        clearNamedHttpOnlyCookie(req, url, ARK_CONSUMER_SESSION_COOKIE_NAME),
+      ],
+    });
+  }
+
+  if (claims.capability !== 'web_consumer') {
+    return jsonConsumerAuthResponse(
+      { error: 'FORBIDDEN_CAPABILITY_ON_PUBLIC_CALLBACK' },
+      403,
+      { cookies: [clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME)] },
+    );
+  }
+
+  // 5. Consume sealed ark_origin_ctx if present (single-use + DB church re-validation)
+  const originCookie = readCookieValue(req.headers.get('cookie'), ARK_ORIGIN_COOKIE_NAME);
+  if (!originCookie) {
+    return redirectConsumerAuthResponse('/', { cookies: cookiesToSet });
+  }
+
+  cookiesToSet.push(clearNamedHttpOnlyCookie(req, url, ARK_ORIGIN_COOKIE_NAME));
+
+  const consumed = await consumeOriginContextEnvelope({
+    sealedToken: originCookie,
+    db: ctx.db,
+    nonceStore,
+    expectedSub: claims.sub,
+    nowMs,
+    secretsOverride: ctx.inviteSecretsOverride,
+  });
+
+  if (!consumed.ok) {
+    return redirectConsumerAuthResponse('/', { cookies: cookiesToSet });
+  }
+
+  return redirectConsumerAuthResponse(consumed.safeRedirectPath, {
+    cookies: cookiesToSet,
+  });
 }

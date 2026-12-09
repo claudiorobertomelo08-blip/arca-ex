@@ -154,13 +154,19 @@ export default async function ChurchPublicPage({ params }: ChurchPageProps) {
             </div>
           </div>
 
-          <div className="border border-[#E5E0D5] bg-[#F3EFE6]/60 px-4 py-3 text-xs text-[#57534E]">
+          <div className="space-y-2 border border-[#E5E0D5] bg-[#F3EFE6]/60 px-4 py-3 text-xs text-[#57534E]">
             <p className="font-medium text-[#1C1917]">Status de Ingresso</p>
-            <p className="mt-1">
+            <p>
               {church.acceptingMemberships
                 ? 'Recebendo solicitações de membresia'
                 : 'Solicitações temporariamente fechadas'}
             </p>
+            <Link
+              href={`/entrar?origin=${encodeURIComponent(`/igrejas/${church.slug}`)}`}
+              className="inline-block pt-1 font-medium text-[#1E3A8A] hover:underline"
+            >
+              Entrar na sua conta →
+            </Link>
           </div>
         </div>
 

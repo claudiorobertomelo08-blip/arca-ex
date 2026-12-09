@@ -34,7 +34,7 @@ export default function PublicRootLayout({ children }: { children: ReactNode }) 
             >
               ARKA EX
             </Link>
-            <nav aria-label="Navegação institucional" className="flex items-center gap-6 text-sm">
+            <nav aria-label="Navegação institucional" className="flex flex-wrap items-center gap-5 text-sm">
               <Link
                 href="/"
                 className="text-[#57534E] hover:text-[#1C1917] transition-colors"
@@ -47,8 +47,20 @@ export default function PublicRootLayout({ children }: { children: ReactNode }) 
               >
                 Sitemap Público
               </Link>
+              <Link
+                href="/entrar"
+                className="text-[#1E3A8A] font-medium hover:underline"
+              >
+                Entrar
+              </Link>
+              <Link
+                href="/cadastro"
+                className="border border-[#D6D0C4] px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:border-[#1E3A8A] transition-colors"
+              >
+                Criar conta
+              </Link>
             </nav>
-            <span className="text-xs uppercase tracking-[0.14em] text-[#78350F]">
+            <span className="hidden text-xs uppercase tracking-[0.14em] text-[#78350F] sm:inline">
               Registro Público
             </span>
           </div>

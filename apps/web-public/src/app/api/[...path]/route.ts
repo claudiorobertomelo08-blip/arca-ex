@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SlidingWindowRateLimiter } from '../../../../../../supabase/functions/_shared/security.ts';
-import { getSharedStage2Db } from '../../../../../../src/server/stage2/db.ts';
-import { handleStage2bRequest } from '../../../../../../src/server/stage2b/router.ts';
+import { getPublicStage2bDb } from '../../../../../../src/server/stage2b/publicQueries.ts';
+import {
+  getSharedStage2bNonceStore,
+  handleStage2bRequest,
+} from '../../../../../../src/server/stage2b/router.ts';
 
 const sharedRateLimiter = new SlidingWindowRateLimiter();
 
@@ -32,8 +35,12 @@ async function dispatch(req: NextRequest): Promise<Response> {
     );
   }
 
-  const db = await getSharedStage2Db();
-  return handleStage2bRequest(req, { db, rateLimiter: sharedRateLimiter });
+  const db = await getPublicStage2bDb();
+  return handleStage2bRequest(req, {
+    db,
+    rateLimiter: sharedRateLimiter,
+    nonceStore: getSharedStage2bNonceStore(),
+  });
 }
 
 export async function GET(req: NextRequest) {

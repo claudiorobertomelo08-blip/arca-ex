@@ -363,14 +363,14 @@ describe('Etapa 2B — Bloco B3: Fundação apps/web-public, SSR Público, SEO, 
     }
   });
 
-  it('maintains strict physical separation (Estrutura 1A) with zero admin-web imports or unapproved B4/B5/B6 surfaces', () => {
+  it('maintains strict physical separation (Estrutura 1A) with zero admin-web imports or unapproved B5/B6/B7 surfaces', () => {
     const webPublicRoot = path.resolve(process.cwd(), 'apps/web-public');
     const files = collectFilesRecursive(webPublicRoot);
     const relativeFiles = files.map((f) => path.relative(webPublicRoot, f).replace(/\\/g, '/'));
 
-    // Strictly forbidden in Bloco B3:
+    // Strictly forbidden outside authorized B3/B4 scope (no B5 invites/QR, B6 dashboard, or B7 PWA files):
     expect(relativeFiles.some((f) => /(^|\/)(sw\.js|manifest\.ts|offline\.html)$/.test(f))).toBe(false);
-    expect(relativeFiles.some((f) => /(entrar|cadastro|recuperar-acesso|auth\/callback|minha-conta|\/i\/\[)/.test(f))).toBe(false);
+    expect(relativeFiles.some((f) => /(minha-conta|\/i\/\[|\/convite\/\[|\/igreja\/\[)/.test(f))).toBe(false);
 
     for (const file of files) {
       if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;

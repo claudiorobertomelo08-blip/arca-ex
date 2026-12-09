@@ -254,7 +254,7 @@ export function rateLimit429Response(
 }
 
 const FORBIDDEN_AUDIT_KEY_PATTERN =
-  /^(password|passwd|secret|token|access_token|refresh_token|jwt|authorization|cookie|private_key|api_key|service_role_key|password_hash|otp_code|recovery_token|bearer|email|phone|auth_email|auth_phone|invite_code|invitecode|raw_code|rawcode|raw_invite_code|rawinvitecode|invite_secret|invitesecret|invite_token|invitetoken|invite_code_hash|invitecodehash|server_proof|serverproof|db_verifier|dbverifier|pepper|invite_pepper|hmac_pepper|state_secret|auth_state_secret|p_invite_code_hash|p_new_invite_code_hash|ark_invite_ctx|c)$/i;
+  /^(password|passwd|secret|token|access_token|refresh_token|jwt|authorization|cookie|private_key|api_key|service_role_key|password_hash|otp_code|recovery_token|bearer|email|phone|auth_email|auth_phone|invite_code|invitecode|raw_code|rawcode|raw_invite_code|rawinvitecode|invite_secret|invitesecret|invite_token|invitetoken|invite_code_hash|invitecodehash|server_proof|serverproof|db_verifier|dbverifier|pepper|invite_pepper|hmac_pepper|state_secret|auth_state_secret|p_invite_code_hash|p_new_invite_code_hash|ark_invite_ctx|ark_origin_ctx|ark_consumer_session|oauth_state|code_verifier|signup_token|sandbox_verify|c)$/i;
 
 export function redactInviteSecrets(value: string): string {
   return value

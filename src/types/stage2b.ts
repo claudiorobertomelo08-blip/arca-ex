@@ -148,3 +148,82 @@ export interface PreservedOriginContext {
   iat: number;
   exp: number;
 }
+
+export type AuthConsumerMode = 'isolated_pglite' | 'supabase_gotrue';
+
+export interface ConsumerAccountSnapshot {
+  id: string;
+  personRef: string;
+  email: string;
+  status: string;
+  authProviders: Array<'email' | 'google'>;
+  emailVerified: boolean;
+}
+
+export interface ConsumerSignupInput {
+  email: string;
+  password: string;
+  displayName?: string;
+  requireEmailVerification?: boolean;
+  nowMs?: number;
+}
+
+export interface ConsumerLoginInput {
+  email: string;
+  password: string;
+  nowMs?: number;
+}
+
+export interface ConsumerOAuthInput {
+  email: string;
+  emailVerified: boolean;
+  providerSubject: string;
+  displayName?: string;
+  nowMs?: number;
+}
+
+export interface ConsumerRecoveryInput {
+  email: string;
+  nowMs?: number;
+}
+
+export interface ConsumerAuthResult {
+  ok: boolean;
+  status: number;
+  mode: AuthConsumerMode;
+  productionAuthReady: boolean;
+  outcome:
+    | 'authenticated'
+    | 'verification_required'
+    | 'anti_enumeration_accepted'
+    | 'denied'
+    | 'error';
+  message: string;
+  error?: string;
+  account?: ConsumerAccountSnapshot;
+  accessToken?: string;
+  expiresInSeconds?: number;
+  /** Strictly for isolated sandbox callback confirmation when requireEmailVerification is true */
+  sandboxVerificationCode?: string;
+  /** Internal non-enumerating audit reason (MUST NOT be leaked in HTTP responses) */
+  internalReason?: string;
+}
+
+export interface OriginValidationResult {
+  valid: boolean;
+  churchId: string | null;
+  churchSlug: string | null;
+  churchName: string | null;
+  verificationStatus: 'verified' | 'pending' | null;
+  flow: 'seo_public' | 'institutional_invite_qr' | null;
+  safeRedirectPath: string;
+  rejectionReason:
+    | 'OPEN_REDIRECT_BLOCKED'
+    | 'FORBIDDEN_RAW_INVITE_CODE'
+    | 'INVALID_ORIGIN_PATH'
+    | 'CHURCH_NOT_FOUND'
+    | 'CHURCH_REJECTED_OR_DELETED'
+    | 'CHURCH_NOT_VERIFIED_FOR_INVITE'
+    | null;
+}
+

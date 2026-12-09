@@ -1,16 +1,16 @@
 # Transição Técnica e Preparação de Continuidade — Bloco B3 → Bloco B4 (Etapa 2B)
 
-**Status:** **DOCUMENTO DE TRANSIÇÃO E PLANEJAMENTO — ZERO CÓDIGO DE B4 IMPLEMENTADO**  
+**Status:** **AUTORIZAÇÃO EXPRESSA DO FUNDADOR CONCEDIDA PARA IMPLEMENTAÇÃO DO BLOCO B4 NO AMBIENTE ISOLADO DE DESENVOLVIMENTO (B3 ISOLADO CONCLUÍDO; NÃO EQUIVALE A PRONTIDÃO DE PRODUÇÃO/DEPLOY)**  
 **Protocolo Obrigatório:** Gemini constrói, testa e documenta · ChatGPT revisa e orienta · GitHub registra · O fundador decide.  
 **Repositório oficial:** `claudiorobertomelo08-blip/arca-ex`  
-**Base consolidada de referência:** Commits publicados até `0cebea17c437b664dae5eee6cf27d673302790d4` (`0cebea1`) e relatórios `06-RELATORIO-VALIDACAO-FINAL-B1.md`, `07-RELATORIO-ENTREGA-BLOCO-B2.md`, `08-RELATORIO-ENTREGA-BLOCO-B3.md` e `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`.  
+**Base consolidada de referência:** Commits publicados até `3e9f579b99d3cadf31a3339703d8295ea0ffdccc` (`3e9f579`, incluindo `0cebea1` e `98009db`) e relatórios `06-RELATORIO-VALIDACAO-FINAL-B1.md`, `07-RELATORIO-ENTREGA-BLOCO-B2.md`, `08-RELATORIO-ENTREGA-BLOCO-B3.md` e `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`.  
 **Base normativa:** `00-ESPECIFICACAO-ETAPA-2B.md` · `01-FLUXOGRAMAS-ENTRADA-IGREJA.md` · `05-REGISTRO-DECISOES-PENDENTES-E2B.md` · `00-RESUMO-EXECUTIVO-E-DIAGNOSTICO-E2B.md` · `01-MATRIZ-DEPENDENCIAS-E2B.md` · `03-CONTRATOS-E-INTERFACES-E2B.md` · `04-PLANO-IMPLEMENTACAO-E-ACEITE-E2B.md` · `ADR-001 Rev.1` · `ADR-002` & `ADR-002 Rev.1` · `ADR-003` · `ADR-004`.
 
 > **Regra de separação conceitual deste documento:**  
-> - **`[Fato Consolidado]`**: implementado, verificado em inspeção/sandbox e/ou aprovado formalmente pelo fundador até o commit `0cebea1`.  
-> - **`[Proposta]`**: desenho técnico previsto para o Bloco B4 com base nos documentos oficiais (`01`, `03`, `04`), **não implementado** e sujeito a autorização expressa do fundador.  
-> - **`[Risco]`**: vulnerabilidade potencial, lacuna de ambiente ou restrição operacional que requer mitigação antes/durante B4 ou pré-produção.  
-> - **`[Pendência]`**: item externo, técnico ou decisório ainda não executado ou ainda dependente de aprovação/ação do fundador.
+> - **`[Fato Consolidado]`**: implementado, verificado em inspeção/sandbox e/ou aprovado formalmente pelo fundador até o commit `3e9f579`.  
+> - **`[Autorizado em B4]`**: escopo oficial do Bloco B4 expressamente autorizado pelo fundador para implementação no ambiente isolado (não autoriza B5, B6, B7 nem produção).  
+> - **`[Risco]`**: vulnerabilidade potencial, lacuna de ambiente ou restrição operacional que requer mitigação durante B4 ou antes de produção.  
+> - **`[Pendência]`**: validação externa (CI independente, HTTP E2E real, Deno, banco remoto) ou decisão exclusiva de produção (`D2B-01`, segredos reais, deploy), mantida aberta sem bloquear a construção isolada do B4.
 
 ---
 
@@ -37,13 +37,13 @@
 
 | # | Pendência | Classificação | Momento Obrigatório de Resolução |
 |---|---|---|---|
-| 1 | **Auditoria final do ChatGPT + aprovação expressa do fundador** sobre o fechamento B3 (`0cebea1` + documentos consolidados `08`, `09`, `10`) | **`[Pendência — Governança]`** | **Bloqueante antes de autorizar o Bloco B4** |
-| 2 | **CI independente no GitHub Actions** (`fa2d332..0cebea1` não possuem workflows/checks executados no GitHub) | **`[Pendência — Externa]`** | Recomendada na esteira contínua antes de promoção externa/deploy |
-| 3 | **Testes HTTP E2E reais contra servidor Next.js em execução (`next start`)** (`03-ssr-seo-sitemap-robots.test.ts` executa hoje via `renderToStaticMarkup` e chamadas de módulo em processo Node) | **`[Pendência — Técnica]`** | Recomendada para validação integrada de SSR/middleware/rotas antes de fechamento final da Etapa 2B |
-| 4 | **Execução real no runtime Deno** de `tests/deno/edge_functions_real_deno.test.ts` (`which deno` → `DENO_NOT_INSTALLED` no sandbox) | **`[Pendência — Externa]`** | Ambiente/host/CI com runtime `deno` instalado antes de publicação em Supabase Edge Functions |
+| 1 | **Construção isolada do B3 encerrada até `3e9f579` + Autorização expressa do fundador para B4 concedida** (sem declarar prontidão de deploy/produção) | **`[Fato Consolidado]`** | **Resolvido para fins de continuidade isolada** |
+| 2 | **CI independente no GitHub Actions** (`fa2d332..3e9f579` não possuem workflows/checks executados no GitHub) | **`[Pendência — Validação Externa]`** | Antes de promoção externa/deploy (não impede construção isolada) |
+| 3 | **Testes HTTP E2E reais contra servidor Next.js em execução (`next start`)** (`03-ssr-seo-sitemap-robots.test.ts` executa hoje via `renderToStaticMarkup` e chamadas de módulo em processo Node) | **`[Pendência — Validação Externa]`** | Antes de promoção externa/fechamento de pré-produção (não impede construção isolada) |
+| 4 | **Execução real no runtime Deno** de `tests/deno/edge_functions_real_deno.test.ts` (`which deno` → `DENO_NOT_INSTALLED` no sandbox) | **`[Pendência — Validação Externa]`** | Em host/CI com runtime `deno` antes de publicar Edge Functions (não impede construção isolada) |
 | 5 | **Armazenamento distribuído para `InviteStateNonceStore`** (atual `Map` em memória garante anti-replay apenas em instância única — `07-RELATORIO-ENTREGA-BLOCO-B2.md` §3) | **`[Pendência — Pré-Produção]`** | Obrigatório antes de operar com múltiplas instâncias/serverless paralelas em produção |
 | 6 | **Domínio oficial e DNS (`D2B-01`)** + segredos reais (`ARKA_INVITE_HMAC_PEPPER`, `ARKA_AUTH_STATE_SECRET`, `GOOGLE_OAUTH_*`, Custom Access Token Hook GoTrue) | **`[Pendência — Fundador / Produção]`** | Exclusivo do fundador antes de deploy público e emissão definitiva de QRs |
-| 7 | **Resoluções de lacunas estruturais previstas para B4 (`DEP-06` e `DEP-17`)** | **`[Pendência — Escopo B4]`** | Ver Seção 3 abaixo |
+| 7 | **Resoluções estruturais implementadas no Bloco B4 (`DEP-06` e `DEP-17`)** | **`[Autorizado em B4]`** | Ver Seção 3 abaixo |
 
 ---
 
@@ -139,12 +139,10 @@ Para um futuro fechamento válido do **Bloco B4**, todas as condições abaixo d
 
 ---
 
-## 7. O que Exige Autorização Expressa do Fundador Antes de Qualquer Implementação
+## 7. Escopo Autorizado vs Deliberações Futuras do Fundador
 
-Antes de iniciar qualquer linha de código do **Bloco B4** ou qualquer validação externa fora do sandbox, permanecem dependentes de decisão expressa do fundador:
-1. **Aprovação formal do encerramento do Bloco B3** após auditoria independente do ChatGPT sobre os commits até `0cebea1` e sobre a consolidação documental (`08`, `09` e este documento `10`).
-2. **Autorização expressa para iniciar o Bloco B4 exclusivamente no ambiente isolado de desenvolvimento** (implementação de `DEP-06`, `DEP-17`, `authConsumerAdapter.ts`, `ark_origin_ctx`, páginas `/entrar`, `/cadastro`, `/recuperar-acesso`, `/auth/callback`, endpoints `/api/auth/consumer/*` e suíte `04`).
-3. **Decisões que continuam expressamente FORA da autorização de B4 (dependem de deliberação separada futura):**
+1. **Autorização vigente:** o fundador autorizou expressamente a implementação integral do **Bloco B4** no ambiente isolado de desenvolvimento, mantendo as pendências externas (`CI`, `HTTP E2E real`, `Deno`, `Supabase remoto`) claramente documentadas como validações pendentes de pré-produção.
+2. **Decisões que continuam expressamente FORA da autorização atual (dependem de deliberação separada futura):**
    - Execução dos **Blocos B5, B6 e B7**;
    - Aplicação de migrations (`000100..001400`) no **Supabase remoto / banco oficial**;
-   - Escolha e registro DNS do **domínio oficial (`D2B-01`)**, configuração de segredos reais, deploy em produção ou integração OAuth real com credenciais Google em ambiente hospedado.
+   - Declaração de prontidão para produção, escolha/configuração DNS do **domínio oficial (`D2B-01`)**, configuração de segredos reais, deploy em produção ou integração OAuth real com credenciais Google em ambiente hospedado.

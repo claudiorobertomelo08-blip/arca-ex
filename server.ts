@@ -53,9 +53,24 @@ async function toWebRequest(req: express.Request): Promise<Request> {
 
 async function sendWebResponse(webRes: Response, res: express.Response): Promise<void> {
   res.status(webRes.status);
+  const setCookies =
+    typeof (webRes.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie ===
+    'function'
+      ? (webRes.headers as Headers & { getSetCookie: () => string[] }).getSetCookie()
+      : [];
+
   webRes.headers.forEach((value, key) => {
+    if (key.toLowerCase() === 'set-cookie') return;
     res.setHeader(key, value);
   });
+  if (setCookies.length > 0) {
+    res.setHeader('Set-Cookie', setCookies);
+  } else {
+    const singleCookie = webRes.headers.get('set-cookie');
+    if (singleCookie) {
+      res.setHeader('Set-Cookie', singleCookie);
+    }
+  }
   const arrayBuf = await webRes.arrayBuffer();
   res.send(Buffer.from(arrayBuf));
 }
@@ -105,7 +120,8 @@ export async function createStage2App(): Promise<express.Express> {
       const webRes =
         reqPathname === '/api/invites' ||
         reqPathname.startsWith('/api/invites/') ||
-        reqPathname.startsWith('/api/churches/')
+        reqPathname.startsWith('/api/churches/') ||
+        reqPathname.startsWith('/api/auth/consumer/')
           ? await handleStage2bRequest(webReq, { db, rateLimiter, nonceStore })
           : await handleStage2AdminRequest(webReq, { db, rateLimiter });
       await sendWebResponse(webRes, res);

@@ -102,10 +102,14 @@ export function setPublicQueriesDbResolver(resolver: DbResolverFn | null): void 
   customDbResolver = resolver;
 }
 
-async function resolvePublicDb(dbOverride?: Stage2Db): Promise<Stage2Db> {
+export async function getPublicStage2bDb(dbOverride?: Stage2Db): Promise<Stage2Db> {
   if (dbOverride) return dbOverride;
   if (customDbResolver) return customDbResolver();
   return getSharedStage2Db();
+}
+
+async function resolvePublicDb(dbOverride?: Stage2Db): Promise<Stage2Db> {
+  return getPublicStage2bDb(dbOverride);
 }
 
 const NOT_FOUND_RESOLUTION: PublicChurchSlugResolution = {
