@@ -1,76 +1,125 @@
-# Relatório de Entrega e Auditoria Complementar — Etapa 2B — Bloco B3
+# Relatório Consolidado de Entrega e Fechamento Técnico — Etapa 2B — Bloco B3
 
-**Status do Bloco B3:** **MIGRATION `001400` CRIADA E VALIDADA EM SANDBOX ISOLADO (`PGlite`) — AGUARDANDO AUDITORIA FINAL DO CHATGPT E APROVAÇÃO DO FUNDADOR** (além da validação HTTP E2E externa e sincronização ao GitHub).  
-**Commits de referência publicados no GitHub:** `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`), `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`), `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`) e `ba65f62d2f262a572cd93704df1b3fdb097392db` (`ba65f62`) no repositório oficial `claudiorobertomelo08-blip/arca-ex` *(arquivos da rodada `001400` salvos no workspace local aguardando sincronização externa ao GitHub)*.  
-**Escopo executado:** Bloco B3 (`apps/web-public/` em Next.js 16 App Router conforme Estrutura `1A`, middleware de isolamento soberano/administrativo, consultas SSR em `ROLE anon`, `/igrejas/[slug]/page.tsx`, `generateMetadata()`, `JSON-LD Schema.org/Church`, `sitemap.ts`, `robots.ts`, `/.well-known/*`, `.env.example`) + criação e validação isolada da migration aditiva `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` expressamente autorizada pelo fundador (`09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`).  
-**Limites rigorosamente respeitados:** **Blocos B4, B5, B6 e B7 NÃO iniciados**; **nenhuma migration anterior (`000100..001300`) alterada**; **`001400` executada exclusivamente em banco isolado `PGlite`**; **nenhum acesso ao Supabase remoto, banco oficial, deploy, produção, DNS ou segredos reais realizado**.
+**Status do Bloco B3:** **CONSOLIDAÇÃO TÉCNICA DO BLOCO B3 E DA MIGRATION `001400` PUBLICADA NO GITHUB (`0cebea1`) — AGUARDANDO AUDITORIA INDEPENDENTE FINAL DO CHATGPT, VALIDAÇÕES EXTERNAS (CI / HTTP E2E / DENO) E DECISÃO DE APROVAÇÃO DO FUNDADOR PARA INICIAR B4.**  
+**Protocolo de Governança:** Gemini constrói, testa e documenta · ChatGPT revisa e orienta · GitHub registra · O fundador decide.  
+**Repositório oficial:** `claudiorobertomelo08-blip/arca-ex`  
+**Linha do tempo confirmada de commits publicados no GitHub:**
+- `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`) — entrega inicial do Bloco B3 (`apps/web-public/`, `src/server/stage2b/publicQueries.ts`, `tests/stage2b/03-ssr-seo-sitemap-robots.test.ts`, `.env.example`, docs iniciais);
+- `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`) — investigação P0 de `ROLE anon` × `public.church_contents`, reprodução `03b` em `PGlite` e documento `09` inicial;
+- `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`) — suíte comparativa `03c` e atualização da proposta de hardening B3 + relatório `08`;
+- `ba65f62d2f262a572cd93704df1b3fdb097392db` (`ba65f62`) — ajuste de rastreabilidade documental pré-`001400` (sem alterar SQL nem código funcional);
+- `0cebea17c437b664dae5eee6cf27d673302790d4` (`0cebea1`) — **publicação confirmada da rodada da migration `001400` (6 arquivos listados na Seção 2.2)**.
 
----
-
-## 1. Achado de Segurança P0 — Investigação `ROLE anon` × `public.church_contents` (Pendência Aberta)
-
-A auditoria independente identificou possível exposição de conteúdos publicados de igrejas `pending` via leitura direta de `public.church_contents` sob `ROLE anon`, em conflito com `D2B-02`.
-
-**Resultado da investigação e reprodução controlada em `PGlite` (`tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` e `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`):**
-1. **Na migration `20261206001100_stage2b_public_seo_invites_qr.sql` avaliada isoladamente:** `public.is_church_publicly_visible(uuid)` aceitava `('verified', 'pending')`, fazendo com que `church_contents_select_public_anon` retornasse conteúdos publicados de igrejas `pending` sob `ROLE anon` (vazamento reproduzido em `PGlite` na cadeia `000100..001100`).
-2. **Na cadeia completa atual (`000100..001300`):** a migration `20261206001200_stage2b_b1_pending_hardening.sql` (linhas 66–80) já redefiniu `public.is_church_publicly_visible(uuid)` para exigir estritamente `c.verification_status = 'verified' AND c.deleted_at IS NULL`. Em reprodução no `PGlite`, consultas diretas sob `ROLE anon` a `public.church_contents` retornaram **`0` linhas** para igrejas `pending`, `rejected` e soft-deleted, enquanto o acesso autenticado via `authorize_14_links` da equipe da igreja `pending` permaneceu preservado.
-3. **Achado histórico corrigido pela migration `001400` (`20261206000800` linha 90):** a migration `000800` havia concedido `GRANT SELECT ON public.church_contents TO anon, authenticated` em todas as colunas. Em `000100..001300`, `ROLE anon` ainda possuía `SELECT` sobre `author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id`, `is_published`, `deleted_at` e `created_at` em linhas de igrejas `verified`.
-4. **Resolução executada após autorização expressa do fundador:** criada a migration estritamente aditiva `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` (sem alterar `000100..001300`). Validada sequencialmente em `PGlite` (`000100..001400`), ela revogou `SELECT` irrestrito de `PUBLIC, anon`, restringiu `anon` às 8 colunas públicas (`id, church_id, content_type, title, body, media_urls, published_at, updated_at`), manteve `42501 permission denied` em colunas internas/`SELECT *` e preservou 100% dos privilégios `ROLE authenticated` + `14 Elos`.
+**Situação da rodada atual (consolidação documental e transição B3 → B4):** **somente alterações documentais** (`08-RELATORIO-ENTREGA-BLOCO-B3.md`, `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md` e o novo `10-TRANSICAO-B3-PARA-B4.md`) foram gravadas no workspace local `/app/applet` para sincronização manual pelo fundador no GitHub. **Zero alteração** foi feita em código funcional, testes ou migrations (`000100..001400`) após o commit `0cebea1`.  
+**Limites rigorosamente respeitados:** **Blocos B4, B5, B6 e B7 NÃO iniciados**; **nenhuma migration anterior (`000100..001300`) alterada**; **`001400` validada exclusivamente em banco isolado `PGlite`**; **nenhum acesso ao Supabase remoto, banco oficial, deploy, produção, DNS ou segredos reais realizado**.
 
 ---
 
-## 2. Inventário de Arquivos do Bloco B3 (Entrega Original + Auditoria Complementar)
+## 1. Síntese Técnica do Escopo B3 e Fechamento da Auditoria P0 (`church_contents` + `D2B-02`)
 
-| Status | Caminho | Responsabilidade |
+### 1.1 Fundação Pública Web/PWA Independente (`Estrutura 1A`)
+1. Criação de `apps/web-public/` (`@arka-ex/web-public`, Next.js 16 App Router + React 19 + Tailwind CSS v4) fisicamente separado da aplicação administrativa `apps/admin-web/` e da SPA administrativa `src/App.tsx`.
+2. Isolamento de borda via `apps/web-public/src/middleware.ts` e `apps/web-public/src/app/api/[...path]/route.ts`:
+   - bloqueio explícito **`403`** para rotas soberanas/administrativas/financeiras (`/soberano*`, `/sovereign*`, `/api/sovereign/*`, `/admin*`, `/api/admin/*`, `/financial*`, `/api/financial/*`);
+   - bloqueio **`404`** para escopo negativo herdado (Etapa 4 / vídeo / Bunny / financeiro não autorizado);
+   - emissão de `Referrer-Policy: no-referrer`, `Cache-Control: no-store` e `X-Robots-Tag` restritivo nas rotas protegidas.
+3. Consultas SSR públicas estritas em `ROLE anon` (`src/server/stage2b/publicQueries.ts`) atendendo `D2B-02` e `ADR-004`:
+   - `resolvePublicChurchBySlug`: retorna `verified` (perfil público + conteúdos publicados em `church_contents`), `pending` com projeção mínima segura + banner institucional + `noindex, nofollow` + **zero conteúdos** (`church_contents: []`), e `null` (`notFound()`) para `rejected` ou `deleted_at IS NOT NULL`;
+   - `/igrejas/[slug]/page.tsx` com `generateMetadata()` dinâmico, `<link rel="canonical">` e `JSON-LD Schema.org/Church` apenas para igrejas `verified` (sem métricas, sem PII de membros, sem contagem pública);
+   - `apps/web-public/src/app/sitemap.ts` consultando exclusivamente `public.public_churches_sitemap_view` (`verified` + `deleted_at IS NULL`);
+   - `apps/web-public/src/app/robots.ts` permitindo `/` e `/igrejas/` (sem `Disallow: /igrejas` para permitir leitura de `noindex` em páginas `pending`) e bloqueando `/api/`, `/entrar`, `/cadastro`, `/recuperar-acesso`, `/auth/`, `/i/`, `/convite/`, `/soberano/`, `/admin/`;
+   - `/.well-known/apple-app-site-association` e `/.well-known/assetlinks.json` respondendo `404` por padrão até habilitação futura da Etapa 3 (`ARKA_STAGE3_ENABLE_APP_LINKS="false"` em `.env.example`).
+
+### 1.2 Investigação P0 (`ROLE anon` × `public.church_contents`) e Migration Aditiva `001400`
+1. **Contexto da auditoria P0:** a auditoria independente apontou que, na migration `20261206001100_stage2b_public_seo_invites_qr.sql`, `public.is_church_publicly_visible(uuid)` aceitava `('verified', 'pending')`, expondo conteúdos publicados de igrejas `pending` sob `ROLE anon` caso avaliada isoladamente (fato reproduzido em `PGlite` na cadeia `000100..001100` em `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts`).
+2. **Estado após `001200..001300`:** na cadeia completa `000100..001300`, `20261206001200_stage2b_b1_pending_hardening.sql` já havia redefinido `public.is_church_publicly_visible(uuid)` para exigir estritamente `c.verification_status = 'verified' AND c.deleted_at IS NULL`, bloqueando leitura anônima de linhas em igrejas `pending` (`0` linhas). Contudo, `20261206000800_rls_policies_and_grants.sql` (linha 90) mantinha `GRANT SELECT ON public.church_contents TO anon, authenticated` em **todas as 15 colunas** da tabela, expondo `author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id`, `is_published`, `deleted_at` e `created_at` para `ROLE anon` em linhas de igrejas `verified`.
+3. **Objetivo e efeito da migration `20261206001400_stage2b_b3_church_contents_hardening.sql` (aprovada pelo fundador e publicada em `0cebea1`):**
+   - Mantém `000100..001300` intactas (estritamente aditiva);
+   - Reafirma `public.is_church_publicly_visible(uuid)` estritamente para `c.deleted_at IS NULL AND c.verification_status = 'verified'`;
+   - Executa `REVOKE SELECT ON public.church_contents FROM PUBLIC, anon;` e concede `GRANT SELECT` exclusivamente nas **8 colunas públicas mínimas** (`id, church_id, content_type, title, body, media_urls, published_at, updated_at`);
+   - Bloqueia por privilégio de coluna (`42501 permission denied`) qualquer consulta direta de `ROLE anon` a colunas internas (`author_account_id`, `last_edited_by_account_id`, `unit_id`, `ministry_id`, `is_published`, `deleted_at`, `created_at`) ou `SELECT *`;
+   - Consolida as policies `church_contents_select_public_anon` e `church_contents_select_authenticated`, **preservando integralmente** `SELECT` (15 colunas), `INSERT`, `UPDATE` de `ROLE authenticated` e a autorização institucional pelos `14 Elos` (`authorize_14_links`), inclusive para equipe autorizada de igreja `pending`.
+
+---
+
+## 2. Inventário Completo de Arquivos e Rastreabilidade de Commits
+
+### 2.1 Arquivos Publicados nas Rodadas Iniciais de B3 e Auditoria Complementar (`fa2d332`, `bb110f8`, `edaef88`, `ba65f62`)
+
+| Commit no GitHub | Caminho | Responsabilidade |
 |---|---|---|
-| Criado *(commit `fa2d332`)* | `src/server/stage2b/publicQueries.ts` | Consultas públicas SSR estritamente em `ROLE anon` (`resolvePublicChurchBySlug`, `listVerifiedSitemapChurches`, `listVerifiedDirectoryChurches`). |
-| Criado *(commit `fa2d332`)* | `apps/web-public/package.json` | Pacote independente `@arka-ex/web-public` (Next.js 16 App Router) separado fisicamente de `apps/admin-web/` (Estrutura `1A`). |
-| Criado *(commit `fa2d332`)* | `apps/web-public/next.config.ts` | Configuração Next.js 16 (`poweredByHeader: false`, `experimental.externalDir: true`, `images.unoptimized: true`). |
-| Atualizado *(pós-build Next)* | `apps/web-public/tsconfig.json` | TypeScript estrito independente (inclui `.next/dev/types/**/*.ts` atualizado por `next build`). |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/lib/seo.ts` | Helpers SEO (`getPublicSiteOrigin`, `buildChurchMetadata`, `buildChurchJsonLd`, `serializeJsonLdSafe`), zero métricas e zero PII (`ADR-004`). |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/middleware.ts` | Bloqueio `403` de `/soberano*`, `/sovereign*`, `/api/sovereign/*`, `/admin*`, `/api/admin/*`, `/financial*`; bloqueio `404` de escopo negativo; headers `no-store`/`no-referrer`/`X-Robots-Tag`. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/globals.css` | Folha global Tailwind v4 (`@import "tailwindcss";`) e tokens visuais. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/layout.tsx` | Layout raiz independente da aplicação pública (`pt-BR`), desacoplado da SPA `src/App.tsx` e de `apps/admin-web/`. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/page.tsx` | Diretório público inicial consumindo apenas igrejas `verified` via `ROLE anon`. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/igrejas/[slug]/page.tsx` | SSR público `verified`/`pending`/`notFound()`, `generateMetadata()` e `Schema.org/Church` JSON-LD somente para `verified`. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/sitemap.ts` | `/sitemap.xml` estritamente limitado a `public.public_churches_sitemap_view` (`verified` + `deleted_at IS NULL`). |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/robots.ts` | `/robots.txt` permitindo `/` e `/igrejas/` (sem `Disallow: /igrejas`) e protegendo rotas auth/convite/API/soberanas. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/api/[...path]/route.ts` | Despachante exclusivo `handleStage2bRequest` com guarda `403` em `/api/admin*`, `/api/sovereign*` e `/api/financial*`. |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/.well-known/apple-app-site-association/route.ts` | Endpoint condicional de Universal Links (`404` padrão até Etapa 3). |
-| Criado *(commit `fa2d332`)* | `apps/web-public/src/app/.well-known/assetlinks.json/route.ts` | Endpoint condicional de Android App Links (`404` padrão até Etapa 3). |
-| Atualizado *(commit `fa2d332`)* | `.env.example` | Placeholders `ARKA_PUBLIC_ORIGIN` e `ARKA_STAGE3_*` sem segredos. |
-| Criado *(commit `fa2d332`)* | `tests/stage2b/03-ssr-seo-sitemap-robots.test.ts` | 8 testes em nível de componente/módulo (`renderToStaticMarkup` + handlers + `PGlite`). |
-| Criado *(commit `bb110f8`)* | `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` | Reprodução controlada em `PGlite` de `ROLE anon` e `ROLE authenticated` sobre `public.church_contents` (`001100` vs `001200..001300` + `has_column_privilege`). |
-| Criado *(commit `bb110f8`; atualizado em `edaef88`, `ba65f62` e pós-`001400`)* | `docs/arca-ex/etapa-2b-preparacao/09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md` | Evidência SQL/PGlite da investigação P0, especificação da migration `001400` e resultados efetivos pós-criação em `PGlite`. |
-| Criado *(commit `edaef88`; atualizado pós-`001400`)* | `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` | Suíte comparativa `000100..001300` vs `000100..001400` em `PGlite` isolado cobrindo privilégios de coluna/tabela (`ROLE anon` e `authenticated`), consultas públicas SSR (`resolvePublicChurchBySlug`), views selecionadas, RPC `resolve_public_church_by_slug`, API `/api/churches/:churchId/contents` e autorização pelos 14 Elos (não substitui `test:all` nem HTTP E2E Next.js). |
-| Criado *(rodada `001400` — local)* | `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` | Migration aditiva aprovada pelo fundador: `is_church_publicly_visible()` restrita a `verified`, `REVOKE SELECT FROM PUBLIC, anon` + `GRANT SELECT` nas 8 colunas públicas em `church_contents`, e consolidação de `church_contents_select_public_anon` / `church_contents_select_authenticated`. |
-| Atualizado *(rodada `001400` — local)* | `src/server/stage2/db.ts` | Adicionado parâmetro opcional `maxMigrationPrefix` em `createStage2Db` / `createIsolatedStage2Db` para permitir comparação fiel entre `000100..001300` e `000100..001400` em `PGlite`. |
-| Atualizado *(rodada `001400` — local)* | `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` | Isolou reprodução histórica `000100..001300` via `maxMigrationPrefix` e adicionou verificação completa da cadeia `000100..001400`. |
+| `fa2d332` | `src/server/stage2b/publicQueries.ts` | Consultas públicas SSR estritamente em `ROLE anon` (`resolvePublicChurchBySlug`, `listVerifiedSitemapChurches`, `listVerifiedDirectoryChurches`). |
+| `fa2d332` | `apps/web-public/package.json` | Pacote independente `@arka-ex/web-public` (Next.js 16 App Router) separado de `apps/admin-web/` (`Estrutura 1A`). |
+| `fa2d332` | `apps/web-public/next.config.ts` | Configuração Next.js 16 (`poweredByHeader: false`, `experimental.externalDir: true`, `images.unoptimized: true`). |
+| `fa2d332` | `apps/web-public/tsconfig.json` | TypeScript estrito independente (ajustado com `.next/dev/types/**/*.ts` após `next build`). |
+| `fa2d332` | `apps/web-public/src/lib/seo.ts` | Helpers SEO (`getPublicSiteOrigin`, `buildChurchMetadata`, `buildChurchJsonLd`, `serializeJsonLdSafe`), zero métricas e zero PII (`ADR-004`). |
+| `fa2d332` | `apps/web-public/src/middleware.ts` | Bloqueio `403` de `/soberano*`, `/sovereign*`, `/api/sovereign/*`, `/admin*`, `/api/admin/*`, `/financial*`; `404` de escopo negativo; headers `no-store`/`no-referrer`/`X-Robots-Tag`. |
+| `fa2d332` | `apps/web-public/src/app/globals.css` | Folha global Tailwind v4 (`@import "tailwindcss";`) e tokens visuais. |
+| `fa2d332` | `apps/web-public/src/app/layout.tsx` | Layout raiz independente da aplicação pública (`pt-BR`), desacoplado de `src/App.tsx` e `apps/admin-web/`. |
+| `fa2d332` | `apps/web-public/src/app/page.tsx` | Diretório público inicial consumindo apenas igrejas `verified` via `ROLE anon`. |
+| `fa2d332` | `apps/web-public/src/app/igrejas/[slug]/page.tsx` | SSR público `verified`/`pending`/`notFound()`, `generateMetadata()` e `Schema.org/Church` JSON-LD somente para `verified`. |
+| `fa2d332` | `apps/web-public/src/app/sitemap.ts` | `/sitemap.xml` estritamente limitado a `public.public_churches_sitemap_view` (`verified` + `deleted_at IS NULL`). |
+| `fa2d332` | `apps/web-public/src/app/robots.ts` | `/robots.txt` permitindo `/` e `/igrejas/` (sem `Disallow: /igrejas`) e protegendo rotas auth/convite/API/soberanas. |
+| `fa2d332` | `apps/web-public/src/app/api/[...path]/route.ts` | Despachante exclusivo `handleStage2bRequest` com guarda `403` em `/api/admin*`, `/api/sovereign*` e `/api/financial*`. |
+| `fa2d332` | `apps/web-public/src/app/.well-known/apple-app-site-association/route.ts` | Endpoint condicional de Universal Links (`404` padrão até Etapa 3). |
+| `fa2d332` | `apps/web-public/src/app/.well-known/assetlinks.json/route.ts` | Endpoint condicional de Android App Links (`404` padrão até Etapa 3). |
+| `fa2d332` | `.env.example` | Placeholders `ARKA_PUBLIC_ORIGIN` e `ARKA_STAGE3_*` sem segredos. |
+| `fa2d332` | `tests/stage2b/03-ssr-seo-sitemap-robots.test.ts` | 8 testes em nível de componente/módulo (`renderToStaticMarkup` + handlers + `PGlite`). |
+
+### 2.2 Arquivos da Rodada `001400` Confirmados Publicados no Commit `0cebea1`
+
+Os **6 arquivos** produzidos/atualizados na rodada da migration `001400` já constam como **publicados no repositório oficial `claudiorobertomelo08-blip/arca-ex` pelo commit `0cebea17c437b664dae5eee6cf27d673302790d4` (`0cebea1`)**:
+
+1. `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` *(novo em `0cebea1`)* — migration aditiva com hardening de colunas (`8` colunas públicas para `ROLE anon`), `is_church_publicly_visible()` restrita a `verified` e consolidação RLS preservando `ROLE authenticated` + `14 Elos`;
+2. `src/server/stage2/db.ts` *(atualizado em `0cebea1`)* — suporte opcional a `maxMigrationPrefix` em `createStage2Db` / `createIsolatedStage2Db` para comparar com exatidão `000100..001300` vs `000100..001400` em `PGlite`;
+3. `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` *(criado em `bb110f8`, atualizado em `0cebea1`)* — 3 testes em `PGlite` cobrindo cadeia histórica `000100..001100`, cadeia histórica `000100..001300` e cadeia atual `000100..001400`;
+4. `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` *(criado em `edaef88`, atualizado em `ba65f62` e `0cebea1`)* — 4 testes comparativos em `PGlite` (`dbBefore` `000100..001300` vs `dbAfter` `000100..001400` sequencial em disco);
+5. `docs/arca-ex/etapa-2b-preparacao/08-RELATORIO-ENTREGA-BLOCO-B3.md` *(criado em `fa2d332`, atualizado em `bb110f8`, `edaef88`, `ba65f62`, `0cebea1` e consolidado nesta rodada documental)*;
+6. `docs/arca-ex/etapa-2b-preparacao/09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md` *(criado em `bb110f8`, atualizado em `edaef88`, `ba65f62`, `0cebea1` e ajustado nesta rodada documental)*.
+
+### 2.3 Arquivos desta Rodada de Consolidação Documental e Preparação da Continuidade (No Workspace Local Aguardando Commit Manual do Fundador)
+
+| Status | Caminho | Alteração realizada |
+|---|---|---|
+| Atualizado *(workspace local pós-`0cebea1`)* | `docs/arca-ex/etapa-2b-preparacao/08-RELATORIO-ENTREGA-BLOCO-B3.md` | Consolidação final do fechamento B3, registro do commit `0cebea1`, remoção de contradições sobre a rodada `001400` e separação estrita em 3 níveis de evidência. |
+| Atualizado *(workspace local pós-`0cebea1`)* | `docs/arca-ex/etapa-2b-preparacao/09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md` | Inclusão do commit `0cebea1` nas referências auditadas e remoção da afirmação desatualizada de que os 6 arquivos da rodada `001400` ainda estariam apenas locais. |
+| Criado *(workspace local pós-`0cebea1`)* | `docs/arca-ex/etapa-2b-preparacao/10-TRANSICAO-B3-PARA-B4.md` | Documento técnico-operacional de fechamento B3 e preparação controlada para B4 (`DEP-06`, `DEP-17`, riscos, dependências, critérios de aceite e pré-autorizações). |
 
 ---
 
-## 3. Evidências Declaradas pela Gemini vs Verificações Independentes e Lacunas Reais
+## 3. Separação Rigorosa de Evidências (3 Níveis Obrigatórios)
 
-### 3.1 Classificação Estrita das Verificações
+### 3.1 Nível 1 — Comprovado pela Inspeção do Código e dos Documentos
+- A estrutura física separada `apps/web-public/` (`Estrutura 1A`) existe e está desacoplada de `apps/admin-web/` e de `src/App.tsx`.
+- A cadeia completa `supabase/migrations/` contém exatamente 14 arquivos numerados sequencialmente de `20261206000100` a `20261206001400`, sem edições retroativas em `000100..001300`.
+- A migration `001400` revoga `SELECT` de `PUBLIC, anon` sobre `public.church_contents`, concede `GRANT SELECT` exatamente sobre `id, church_id, content_type, title, body, media_urls, published_at, updated_at`, reafirma `is_church_publicly_visible(uuid)` restrita a `verified` e não altera os privilégios de `ROLE authenticated` nem o motor `authorize_14_links`.
+- `apps/web-public/src/middleware.ts`, `robots.ts`, `sitemap.ts`, `igrejas/[slug]/page.tsx`, `src/lib/seo.ts` e `src/server/stage2b/publicQueries.ts` implementam estritamente `D2B-02` e `ADR-004` em código-fonte.
+- Os commits `fa2d332`, `bb110f8`, `edaef88`, `ba65f62` e `0cebea1` formam a trilha publicada informada pelo repositório oficial `claudiorobertomelo08-blip/arca-ex`.
 
-| Categoria | Verificação / Escopo | Origem | Resultado Real Observado | Limitações e Ressalvas |
-|---|---|---|---|---|
-| **Suíte `03b` (`tests/stage2b/03b-p0-anon-church-contents-repro.test.ts`)** | `000100..001100` (histórico), `000100..001300` (histórico) e cadeia completa `000100..001400` | **Declarado pela Gemini** (executado no sandbox) | **3 aprovados** (0 falhos, 0 ignorados) | Execução local em `PGlite`. |
-| **Suíte comparativa `03c` (`tests/stage2b/03c-church-contents-hardening-comparative.test.ts`)** | Comparação `dbBefore` (`000100..001300`) vs `dbAfter` (`000100..001400` sequencial em disco) | **Declarado pela Gemini** (executado no sandbox) | **4 aprovados** (0 falhos, 0 ignorados) | Cobre privilégios de coluna/tabela (`anon`/`authenticated`), bloqueio `pending`, autorização `14 Elos`, SSR (`resolvePublicChurchBySlug`), 4 views públicas selecionadas, RPC e `/api/churches/:churchId/contents`. **NÃO** substitui `test:all` nem constitui HTTP E2E Next.js. |
-| **Suíte completa `npm run test:all` (`Vitest` + `PGlite`)** | `tests/stage1/` (35), `tests/stage2/` (12), `tests/stage2b/` (`01`, `02`, `03`, `03b`, `03c` = 28) sobre `000100..001400` | **Declarado pela Gemini** (executado no sandbox) | **15 arquivos / 75 testes aprovados** (0 falhos, 0 ignorados) | Execução local em `PGlite` (não contra Postgres remoto hospedado). Os testes de página (`03-ssr-seo-sitemap-robots.test.ts`) executam em processo Node — **validação HTTP E2E real contra servidor Next.js em execução continua pendente**. |
-| **Build de Produção Next.js (`apps/web-public`)** | `env -u NODE_ENV npm --prefix apps/web-public run build` (`next build` com Turbopack) | **Declarado pela Gemini** (reexecutado pós-`001400`) | **APROVADO** — compilação em `888ms` + TypeScript em `1029ms` + 3 páginas estáticas em `240ms` (`/` e `/igrejas/[slug]` `ƒ Dynamic`) | Quando executado sem `env -u NODE_ENV` no container (`NODE_ENV=development`), o `next build` exige ambiente de produção padrão. Falta validação HTTP E2E via `next start` em ambiente/CI externo. |
-| **Checagem TypeScript e Build Vite** | `apps/web-public` e `apps/admin-web` (`next typegen && tsc --noEmit`), raiz `tsc --noEmit` e `vite build` | **Declarado pela Gemini** | **0 erros** | Valida tipagem estática e bundle Vite; não substitui testes E2E HTTP em servidor Next.js real. |
-| **Runtime Deno (Edge Functions)** | `tests/deno/edge_functions_real_deno.test.ts` | **NÃO EXECUTADO** | `which deno` → `DENO_NOT_INSTALLED` | Pendente de execução em host/CI com runtime Deno instalado. |
-| **Verificações Independentes no GitHub / CI** | GitHub Actions / status checks para `fa2d332`, `bb110f8`, `edaef88`, `ba65f62` e rodada `001400` | **Verificação Independente (GitHub)** | **INEXISTENTE** — não há execuções de GitHub Actions nem status CI configurados/executados no repositório oficial. | Resultados acima são estritamente locais (sandbox Gemini) e **NÃO constituem evidência de CI independente**. |
+### 3.2 Nível 2 — Executado e Declarado pelo Ambiente Isolado de Desenvolvimento (Sandbox)
+Todos os testes e builds abaixo foram executados **localmente no sandbox de desenvolvimento** sobre a base de código idêntica ao commit `0cebea1` (sem alterações posteriores em código, migrations ou testes):
 
-### 3.2 Situação de Publicação no GitHub (`claudiorobertomelo08-blip/arca-ex`)
-- **Commits publicados no GitHub:** `fa2d332` (entrega inicial B3), `bb110f8` (auditoria inicial P0), `edaef88` (testes comparativos + proposta B3) e `ba65f62` (fechamento documental).
-- **Arquivos criados/modificados localmente nesta rodada (`001400`) — NÃO PUBLICADOS NO GITHUB:**
-  - `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` (novo)
-  - `src/server/stage2/db.ts` (modificado)
-  - `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` (modificado)
-  - `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` (modificado)
-  - `docs/arca-ex/etapa-2b-preparacao/08-RELATORIO-ENTREGA-BLOCO-B3.md` (modificado)
-  - `docs/arca-ex/etapa-2b-preparacao/09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md` (modificado)
-- **Pendência para sincronização do fundador:** este container isolado não possui `.git` nem CLI `gh`, portanto os 6 arquivos acima estão salvos apenas no workspace local e precisam ser commitados e enviados pelo fundador para `claudiorobertomelo08-blip/arca-ex` antes da auditoria final do ChatGPT e eventual deliberação de aprovação do Bloco B3.
+| Verificação | Escopo real executado | Resultado observado no sandbox | Ressalva metodológica obrigatória |
+|---|---|---|---|
+| `tests/stage2b/03b-p0-anon-church-contents-repro.test.ts` | `000100..001100`, `000100..001300` e `000100..001400` em `PGlite` | **3 aprovados** (0 falhos, 0 ignorados) | Execução local em `PGlite` (Postgres em memória/WASM). |
+| `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` | Comparação `dbBefore` (`000100..001300`) vs `dbAfter` (`000100..001400` real em disco) | **4 aprovados** (0 falhos, 0 ignorados) | Verifica todas as 15 colunas + `INSERT/UPDATE/DELETE` para `anon` e `authenticated`, `pending`, `14 Elos`, SSR (`resolvePublicChurchBySlug`), 4 views públicas, RPC e `/api/churches/:churchId/contents`. **Não** substitui `test:all` nem é HTTP E2E Next.js. |
+| `npm run test:all` (`Vitest` + `PGlite`) | `tests/stage1/` (`35`), `tests/stage2/` (`12`), `tests/stage2b/` (`01`, `02`, `03`, `03b`, `03c` = `28`) sobre `000100..001400` | **15 arquivos / 75 testes aprovados** (0 falhos, 0 ignorados) | Em `03-ssr-seo-sitemap-robots.test.ts`, páginas e handlers são testados em processo Node (`renderToStaticMarkup` + chamadas diretas), **NÃO equivalendo a HTTP E2E contra `next start`**. |
+| `env -u NODE_ENV npm --prefix apps/web-public run build` | Build de produção Next.js 16 (`next build` com Turbopack) | **APROVADO** — compilação em `888ms`, TypeScript em `1029ms`, 3 páginas estáticas em `240ms` (`/` e `/igrejas/[slug]` `ƒ Dynamic`) | Requer `env -u NODE_ENV` no container onde `NODE_ENV=development` vem pré-definido; valida build estático/SSR, não runtime HTTP ativo. |
+| TypeScript & Vite (`apps/web-public`, `apps/admin-web`, raiz) | `next typegen && tsc --noEmit` (ambos Next.js), `npm run lint` (`tsc --noEmit`) e `npm run build` (`vite build`) | **0 erros** | Tipagem estática e bundle Vite; não substitui teste HTTP E2E nem CI externo. |
 
+### 3.3 Nível 3 — Ainda Não Comprovado Independentemente
+1. **CI / GitHub Actions:** não há workflows configurados ou execuções/status checks independentes no GitHub para os commits `fa2d332`, `bb110f8`, `edaef88`, `ba65f62` ou `0cebea1`.
+2. **Teste HTTP E2E real com servidor Next.js em execução:** não houve execução de suíte E2E via HTTP real contra `next start` (middleware em tráfego HTTP real, headers na rede, SSR completo em socket TCP, comportamento real de crawler em `/sitemap.xml` e `/robots.txt`).
+3. **Execução em runtime `deno` real:** `tests/deno/edge_functions_real_deno.test.ts` permanece não executado no runtime Deno porque o container retorna `which deno -> DENO_NOT_INSTALLED`.
+4. **Execução contra PostgreSQL/Supabase remoto:** propositalmente não executada conforme bloqueio expresso do fundador até auditoria final e autorização de implantação.
+
+---
+
+## 4. Riscos Residuais, Limites e Próximo Passo Oficial
+
+1. **Riscos técnicos já mapeados para B4 e pré-produção:**
+   - Adaptação de autenticação do consumidor para GoTrue real + remoção da limitação de instância única de `InviteStateNonceStore` em produção multi-instância (ver detalhes em `07-RELATORIO-ENTREGA-BLOCO-B2.md` §3 e `10-TRANSICAO-B3-PARA-B4.md`).
+   - Domínio oficial (`D2B-01`) ainda pendente de escolha e configuração DNS pelo fundador antes de deploy público e emissão de QRs impressos definitivos.
+2. **Sincronização desta rodada documental:**
+   - Este sandbox não possui `.git` nem CLI `gh`; os arquivos documentais consolidados (`08`, `09` e `10-TRANSICAO-B3-PARA-B4.md`) ficam gravados no workspace para commit e envio manual pelo fundador ao repositório `claudiorobertomelo08-blip/arca-ex`.
+3. **Próximo passo:** submeter esta consolidação documental (`08`, `09` e `10-TRANSICAO-B3-PARA-B4.md`) à auditoria do ChatGPT e à deliberação do fundador. **Nenhuma implementação do Bloco B4 foi iniciada e nenhuma deve ser executada antes de autorização expressa do fundador.**

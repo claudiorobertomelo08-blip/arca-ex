@@ -1,8 +1,8 @@
 # Auditoria Complementar P0 (`ROLE anon` × `public.church_contents`) e Proposta Definitiva de Hardening — Bloco B3
 
-**Referências auditadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`), `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`), `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`) e `ba65f62d2f262a572cd93704df1b3fdb097392db` (`ba65f62`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
+**Referências auditadas e publicadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`), `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`), `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`), `ba65f62d2f262a572cd93704df1b3fdb097392db` (`ba65f62`) e `0cebea17c437b664dae5eee6cf27d673302790d4` (`0cebea1` — publicação dos 6 arquivos da rodada da migration `001400`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
 **Regra normativa:** `D2B-02` (igreja `pending` acessível apenas por slug exato com aviso institucional e `noindex, nofollow`, sem exposição de perfil institucional completo ou conteúdos públicos), `Elo 11` (proteção de colunas sensíveis) e `14 Elos` (`authorize_14_links`).  
-**Estado de criação e validação:** Após aprovação expressa do fundador, a migration estritamente aditiva `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` foi **criada no workspace e validada sequencialmente sobre `000100..001300` exclusivamente no banco isolado `PGlite`**. Todas as migrations anteriores (`000100..001300`) permaneceram intactas e **nenhuma alteração foi aplicada no Supabase remoto**.
+**Estado de criação, publicação e validação:** Após aprovação expressa do fundador, a migration estritamente aditiva `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql` foi criada, publicada no GitHub pelo commit `0cebea1` (junto com `db.ts`, `03b`, `03c`, `08` e `09`) e validada sequencialmente sobre `000100..001300` exclusivamente no banco isolado `PGlite`. Todas as migrations anteriores (`000100..001300`) permaneceram intactas e **nenhuma alteração foi aplicada no Supabase remoto**.
 
 ---
 
@@ -18,9 +18,9 @@
 
 ---
 
-## 2. Migration Aditiva `001400` Criada e Validada em `PGlite` Isolado (Não Aplicada Remotamente)
+## 2. Migration Aditiva `001400` Publicada em `0cebea1` e Validada em `PGlite` Isolado (Não Aplicada Remotamente)
 
-Arquivo criado no workspace:  
+Arquivo criado e publicado no commit `0cebea1`:  
 `supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql`
 
 ```sql
@@ -157,6 +157,6 @@ Todos os impactos específicos abaixo foram **validados empiricamente** após a 
    - Com a restrição de colunas em `001400`, qualquer cliente anônimo que tentar `SELECT *` ou filtrar explicitamente por `is_published`, `deleted_at`, `created_at`, `unit_id`, `ministry_id` ou `author_account_id` diretamente em `/rest/v1/church_contents` receberá erro PostgreSQL `42501 permission denied`. Esse é o comportamento desejado de defesa em profundidade (análogo ao de `public.churches`), exigindo que clientes anônimos utilizem apenas a projeção explícita das 8 colunas públicas ou a RPC `resolve_public_church_by_slug(text)`.
 2. **Histórico literal de `001100`:**
    - Migrations anteriores (`000100..001300`) não foram editadas retroativamente; `001400` atua de forma estritamente aditiva ao final da cadeia.
-3. **Limites de execução externa e sincronização:**
-   - Testes executados exclusivamente em `PGlite` local no sandbox (não contra Postgres remoto Supabase), sem runtime `deno` instalado (`DENO_NOT_INSTALLED`), **sem validação HTTP E2E real contra servidor Next.js em execução (`next start`)** e **sem execuções ou status checks de CI independente no GitHub Actions**.
-   - Os arquivos desta rodada `001400` estão salvos no workspace local aguardando commit/push externo pelo fundador para `claudiorobertomelo08-blip/arca-ex` (este container não possui `.git` nem CLI `gh`).
+3. **Limites de execução externa e rastreabilidade pós-`0cebea1`:**
+   - Todos os resultados acima foram executados localmente no sandbox isolado (`PGlite` + Vitest + Turbopack `next build`), **sem** acesso ao Postgres remoto Supabase, **sem** runtime `deno` (`DENO_NOT_INSTALLED`), **sem validação HTTP E2E real contra servidor Next.js em execução (`next start`)** e **sem execuções ou status checks de CI independente no GitHub Actions**.
+   - Os **6 arquivos da rodada da migration `001400`** (`001400` SQL, `src/server/stage2/db.ts`, `03b`, `03c`, `08` e `09`) já estão **confirmadamente publicados no GitHub pelo commit `0cebea1` (`0cebea17c437b664dae5eee6cf27d673302790d4`)**. Apenas a atualização documental desta rodada de consolidação (`08`, `09` e `10-TRANSICAO-B3-PARA-B4.md`) fica no workspace local aguardando commit e sincronização manual pelo fundador (sem alterações em SQL, código funcional ou testes).
