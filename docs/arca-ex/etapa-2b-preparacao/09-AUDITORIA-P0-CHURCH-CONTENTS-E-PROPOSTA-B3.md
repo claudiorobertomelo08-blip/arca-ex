@@ -1,6 +1,6 @@
 # Auditoria Complementar P0 (`ROLE anon` × `public.church_contents`) e Proposta Definitiva de Hardening — Bloco B3
 
-**Referências auditadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`), `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`) e `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
+**Referências auditadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`), `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`), `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`) e `ba65f62d2f262a572cd93704df1b3fdb097392db` (`ba65f62`, que atualizou exclusivamente documentação e descrições da suíte comparativa, sem alterar migrations ou código funcional) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
 **Regra normativa:** `D2B-02` (igreja `pending` acessível apenas por slug exato com aviso institucional e `noindex, nofollow`, sem exposição de perfil institucional completo ou conteúdos públicos), `Elo 11` (proteção de colunas sensíveis) e `14 Elos` (`authorize_14_links`).  
 **Estado de alteração em banco/migrations:** **NENHUMA migration (`000100..001300`) foi modificada e NENHUMA migration corretiva foi criada ou aplicada nesta execução.** A SQL abaixo permanece estritamente como **proposta definitiva para decisão expressa do fundador**.
 
@@ -156,4 +156,4 @@ Todos os impactos específicos abaixo foram **validados empiricamente** (não pr
 2. **Histórico literal de `001100`:**
    - Como migrations já publicadas não são editadas retroativamente sem autorização, `20261206001100` mantém seu texto original no histórico (mitigado por `001200` na execução sequencial completa e reforçado caso a migration `001400` seja autorizada).
 3. **Limites de execução externa e cobertura ainda não realizada no sandbox:**
-   - Testes executados exclusivamente em `PGlite` local no sandbox (não contra Postgres remoto Supabase), sem runtime `deno` instalado (`DENO_NOT_INSTALLED`), **sem validação HTTP E2E real contra servidor Next.js em execução (`next start`)** e **sem execuções ou status checks de CI independente no GitHub Actions** para os commits `fa2d332`, `bb110f8` e `edaef88`.
+   - Testes executados exclusivamente em `PGlite` local no sandbox (não contra Postgres remoto Supabase), sem runtime `deno` instalado (`DENO_NOT_INSTALLED`), **sem validação HTTP E2E real contra servidor Next.js em execução (`next start`)** e **sem execuções ou status checks de CI independente no GitHub Actions** para os commits `fa2d332`, `bb110f8`, `edaef88` e `ba65f62`.
