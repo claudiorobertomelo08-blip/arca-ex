@@ -13,28 +13,28 @@ import {
  *   1. Verifica o comportamento isolado de `001100` (antes de `001200`), onde
  *      `is_church_publicly_visible()` aceitava `('verified', 'pending')` e expunha
  *      `church_contents` publicados de igrejas `pending` para `ROLE anon`.
- *   2. Verifica o comportamento atual com toda a cadeia `000100..001300` aplicada:
- *      - `001200` já sobrescreveu `is_church_publicly_visible()` para `'verified'` apenas,
+ *   2. Verifica o comportamento histórico com `000100..001300` (antes da `001400`):
+ *      - `001200` já havia sobrescrito `is_church_publicly_visible()` para `'verified'` apenas,
  *        bloqueando linhas de igrejas `pending`, `rejected` e deletadas para `ROLE anon`;
  *      - PORÉM, `000800` concedeu `GRANT SELECT ON public.church_contents TO anon` em TODAS
- *        as colunas (sem `REVOKE SELECT ...; GRANT SELECT (colunas_publicas)` como ocorreu
- *        em `public.churches`), permitindo leitura direta por `anon` de `author_account_id`,
+ *        as colunas, permitindo leitura direta por `anon` de `author_account_id`,
  *        `last_edited_by_account_id`, `unit_id` e `ministry_id` em igrejas `verified`.
- *   3. Confirma preservação do acesso `ROLE authenticated` autorizado via `authorize_14_links`
- *      para gestores/equipe da igreja `pending`, mantendo bloqueio de terceiros.
+ *   3. Verifica o comportamento atual com TODA a cadeia `000100..001400` aplicada:
+ *      - A migration `001400` revoga `SELECT` amplo de `PUBLIC, anon` e restringe `anon`
+ *        às 8 colunas públicas, bloqueando colunas internas e `SELECT *` com `42501`,
+ *        enquanto preserva acesso `ROLE authenticated` autorizado via `authorize_14_links`.
  */
 describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon e church_contents', () => {
-  let db: Stage2Db;
+  let db1300: Stage2Db;
+  let dbFull1400: Stage2Db;
 
   const pendingChurchId = STAGE2_SEED_IDS.churchVidaNovaId;
   const verifiedChurchId = STAGE2_SEED_IDS.churchEsperancaId;
   const rejectedChurchId = 'b3a00000-0000-4000-8000-000000000102';
   const deletedChurchId = 'b3a00000-0000-4000-8000-000000000103';
 
-  beforeAll(async () => {
-    db = await createIsolatedStage2Db();
-
-    await db.asService(async (q) => {
+  async function seedReproFixtures(targetDb: Stage2Db) {
+    await targetDb.asService(async (q) => {
       await q(
         `INSERT INTO public.churches (
            id, founder_account_id, name, slug, verification_status, verified_by_account_id, verified_at
@@ -79,10 +79,19 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
         ],
       );
     });
+  }
+
+  beforeAll(async () => {
+    db1300 = await createIsolatedStage2Db({ maxMigrationPrefix: '20261206001300' });
+    dbFull1400 = await createIsolatedStage2Db();
+
+    await seedReproFixtures(db1300);
+    await seedReproFixtures(dbFull1400);
   });
 
   afterAll(async () => {
-    await db.close();
+    await db1300.close();
+    await dbFull1400.close();
   });
 
   it('reproduces historical pending leak when only 000100..001100 are applied (before 001200 overrides is_church_publicly_visible)', async () => {
@@ -159,8 +168,8 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     }
   });
 
-  it('verifies full chain 000100..001300 blocks pending/rejected/deleted rows under ROLE anon, allows verified rows, and confirms remaining column grant exposure', async () => {
-    const anonPending = await db.asAnon((q) =>
+  it('verifies historical 000100..001300 blocked pending/rejected/deleted rows under ROLE anon but still exposed internal columns before 001400', async () => {
+    const anonPending = await db1300.asAnon((q) =>
       q<{ id: string; title: string }>(
         `SELECT id, title FROM public.church_contents WHERE church_id = $1`,
         [pendingChurchId],
@@ -168,7 +177,7 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     );
     expect(anonPending).toEqual([]);
 
-    const anonRejected = await db.asAnon((q) =>
+    const anonRejected = await db1300.asAnon((q) =>
       q<{ id: string; title: string }>(
         `SELECT id, title FROM public.church_contents WHERE church_id = $1`,
         [rejectedChurchId],
@@ -176,7 +185,7 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     );
     expect(anonRejected).toEqual([]);
 
-    const anonDeleted = await db.asAnon((q) =>
+    const anonDeleted = await db1300.asAnon((q) =>
       q<{ id: string; title: string }>(
         `SELECT id, title FROM public.church_contents WHERE church_id = $1`,
         [deletedChurchId],
@@ -184,9 +193,7 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     );
     expect(anonDeleted).toEqual([]);
 
-    // Comparative control: verified church published content is readable by ROLE anon,
-    // AND currently still exposes internal author_account_id due to 000800 broad GRANT SELECT
-    const anonVerified = await db.asAnon((q) =>
+    const anonVerified = await db1300.asAnon((q) =>
       q<{ id: string; title: string; author_account_id: string }>(
         `SELECT id, title, author_account_id
          FROM public.church_contents
@@ -198,8 +205,7 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     expect(anonVerified.length).toBeGreaterThanOrEqual(2);
     expect(anonVerified.some((r) => r.title === 'Aviso Publicado Igreja Verified P0')).toBe(true);
 
-    // Proof of unhardened column-level SELECT privilege on church_contents for ROLE anon
-    const privCheck = await db.asService((q) =>
+    const privCheck = await db1300.asService((q) =>
       q<{
         can_select_author: boolean;
         can_select_editor: boolean;
@@ -221,8 +227,37 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     });
   });
 
-  it('preserves authorized 14-links authenticated access to pending church contents while blocking unlinked authenticated outsiders', async () => {
-    const staffRows = await db.asAuthenticatedRls(
+  it('verifies full sequential chain 000100..001400 closes anon column exposure while keeping pending/rejected/deleted blocked and preserving 14-links authenticated access', async () => {
+    expect(await dbFull1400.asAnon((q) => q(`SELECT id FROM public.church_contents WHERE church_id = $1`, [pendingChurchId]))).toEqual([]);
+    expect(await dbFull1400.asAnon((q) => q(`SELECT id FROM public.church_contents WHERE church_id = $1`, [rejectedChurchId]))).toEqual([]);
+    expect(await dbFull1400.asAnon((q) => q(`SELECT id FROM public.church_contents WHERE church_id = $1`, [deletedChurchId]))).toEqual([]);
+
+    await expect(
+      dbFull1400.asAnon((q) => q(`SELECT author_account_id FROM public.church_contents`)),
+    ).rejects.toThrow(/permission denied/i);
+
+    const privAfter1400 = await dbFull1400.asService((q) =>
+      q<{
+        can_select_author: boolean;
+        can_select_editor: boolean;
+        can_select_unit: boolean;
+        can_select_ministry: boolean;
+      }>(
+        `SELECT
+           has_column_privilege('anon', 'public.church_contents', 'author_account_id', 'SELECT') AS can_select_author,
+           has_column_privilege('anon', 'public.church_contents', 'last_edited_by_account_id', 'SELECT') AS can_select_editor,
+           has_column_privilege('anon', 'public.church_contents', 'unit_id', 'SELECT') AS can_select_unit,
+           has_column_privilege('anon', 'public.church_contents', 'ministry_id', 'SELECT') AS can_select_ministry`,
+      ),
+    );
+    expect(privAfter1400[0]).toEqual({
+      can_select_author: false,
+      can_select_editor: false,
+      can_select_unit: false,
+      can_select_ministry: false,
+    });
+
+    const staffRows = await dbFull1400.asAuthenticatedRls(
       {
         sub: STAGE2_SEED_IDS.pastorId,
         aud: 'arka_web_consumer',
@@ -244,7 +279,7 @@ describe('Etapa 2B — Bloco B3 Auditoria P0: Reprodução Controlada ROLE anon 
     expect(staffRows.map((r) => r.title)).toContain('Aviso Publicado Igreja Pending P0');
     expect(staffRows.map((r) => r.title)).toContain('Rascunho Interno Igreja Pending P0');
 
-    const outsiderRows = await db.asAuthenticatedRls(
+    const outsiderRows = await dbFull1400.asAuthenticatedRls(
       {
         sub: STAGE2_SEED_IDS.artistMateusId,
         aud: 'arka_web_consumer',

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createIsolatedStage2Db,
@@ -16,80 +18,10 @@ import {
   signHs256Jwt,
 } from '../../supabase/functions/_shared/security.ts';
 
-/**
- * SQL proposta (aplicada EXCLUSIVAMENTE em instância efêmera PGlite na memória
- * para validação comparativa antes/depois — NENHUMA migration em disco foi criada ou alterada).
- */
-export const PROPOSED_CHURCH_CONTENTS_HARDENING_SQL = `
-CREATE OR REPLACE FUNCTION public.is_church_publicly_visible(p_church_id uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.churches c
-    WHERE c.id = p_church_id
-      AND c.deleted_at IS NULL
-      AND c.verification_status = 'verified'
-  );
-$$;
-
-REVOKE ALL ON FUNCTION public.is_church_publicly_visible(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.is_church_publicly_visible(uuid) TO anon, authenticated, service_role;
-
-REVOKE SELECT ON public.church_contents FROM PUBLIC, anon;
-GRANT SELECT (
-  id,
-  church_id,
-  content_type,
-  title,
-  body,
-  media_urls,
-  published_at,
-  updated_at
-) ON public.church_contents TO anon;
-
-DROP POLICY IF EXISTS church_contents_select_public_anon ON public.church_contents;
-CREATE POLICY church_contents_select_public_anon ON public.church_contents
-  FOR SELECT TO anon
-  USING (
-    deleted_at IS NULL
-    AND is_published = true
-    AND public.is_church_publicly_visible(church_id)
-  );
-
-DROP POLICY IF EXISTS church_contents_select_authenticated ON public.church_contents;
-CREATE POLICY church_contents_select_authenticated ON public.church_contents
-  FOR SELECT TO authenticated
-  USING (
-    deleted_at IS NULL
-    AND (
-      (
-        is_published = true
-        AND public.is_church_publicly_visible(church_id)
-      )
-      OR public.authorize_14_links(
-        'church_admin',
-        church_id,
-        unit_id,
-        ministry_id,
-        'church_contents',
-        'manage_contents',
-        'read',
-        'authorized_team',
-        CASE
-          WHEN ministry_id IS NOT NULL THEN 'ministry'
-          WHEN unit_id IS NOT NULL THEN 'unit'
-          ELSE 'church'
-        END,
-        'church'
-      )
-    )
-  );
-`;
+const MIGRATION_001400_PATH = path.resolve(
+  process.cwd(),
+  'supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql',
+);
 
 async function seedComparativeFixtures(db: Stage2Db): Promise<void> {
   await db.asService(async (q) => {
@@ -155,6 +87,7 @@ async function queryColumnPrivilegesForRole(db: Stage2Db, role: 'anon' | 'authen
       ministry_id: boolean;
       is_published: boolean;
       deleted_at: boolean;
+      created_at: boolean;
     }>(
       `SELECT
          has_column_privilege($1, 'public.church_contents', 'id', 'SELECT') AS id,
@@ -170,7 +103,8 @@ async function queryColumnPrivilegesForRole(db: Stage2Db, role: 'anon' | 'authen
          has_column_privilege($1, 'public.church_contents', 'unit_id', 'SELECT') AS unit_id,
          has_column_privilege($1, 'public.church_contents', 'ministry_id', 'SELECT') AS ministry_id,
          has_column_privilege($1, 'public.church_contents', 'is_published', 'SELECT') AS is_published,
-         has_column_privilege($1, 'public.church_contents', 'deleted_at', 'SELECT') AS deleted_at`,
+         has_column_privilege($1, 'public.church_contents', 'deleted_at', 'SELECT') AS deleted_at,
+         has_column_privilege($1, 'public.church_contents', 'created_at', 'SELECT') AS created_at`,
       [role],
     ),
   );
@@ -178,26 +112,28 @@ async function queryColumnPrivilegesForRole(db: Stage2Db, role: 'anon' | 'authen
 }
 
 /**
- * Escopo desta suíte comparativa (PGlite isolado, sem alterar migrations):
- * - Compara privilégios de coluna e políticas RLS de public.church_contents (dbBefore vs dbAfter em memória);
- * - Valida consultas públicas SSR (resolvePublicChurchBySlug), views públicas selecionadas
+ * Escopo desta suíte comparativa (PGlite isolado, aplicando sequencialmente as migrations em disco):
+ * - dbBefore: cadeia 000100..001300 (antes da 001400);
+ * - dbAfter: cadeia completa 000100..001400 incluindo supabase/migrations/20261206001400_stage2b_b3_church_contents_hardening.sql;
+ * - Valida privilégios de coluna/tabela (ROLE anon / authenticated), políticas RLS,
+ *   consultas públicas SSR (resolvePublicChurchBySlug), views públicas selecionadas
  *   (directory/sitemap/profiles/artists), RPC resolve_public_church_by_slug, API de conteúdo
  *   (/api/churches/:churchId/contents) e cenários de autorização pelos 14 Elos.
  * - NÃO substitui a suíte completa `npm run test:all` (Etapas 1, 2 e 2B) nem constitui teste HTTP E2E do Next.js.
  */
-describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Hardening de public.church_contents (Sem Alterar Migrations)', () => {
+describe('Etapa 2B — Bloco B3: Validação da Migration 001400 (Hardening de public.church_contents)', () => {
   let dbBefore: Stage2Db;
   let dbAfter: Stage2Db;
 
   beforeAll(async () => {
-    dbBefore = await createIsolatedStage2Db();
+    expect(fs.existsSync(MIGRATION_001400_PATH)).toBe(true);
+
+    // dbBefore aplica estritamente 000100..001300; dbAfter aplica 000100..001400 sequencialmente
+    dbBefore = await createIsolatedStage2Db({ maxMigrationPrefix: '20261206001300' });
     dbAfter = await createIsolatedStage2Db();
 
     await seedComparativeFixtures(dbBefore);
     await seedComparativeFixtures(dbAfter);
-
-    // Simula execução de migration aditiva pelo role proprietário (postgres) apenas no dbAfter em memória
-    await dbAfter.pg.exec(PROPOSED_CHURCH_CONTENTS_HARDENING_SQL);
   });
 
   afterAll(async () => {
@@ -205,7 +141,7 @@ describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Ha
     await dbAfter.close();
   });
 
-  it('1. Compares ROLE anon column privileges and blocks author_account_id, last_edited_by_account_id, unit_id, ministry_id & SELECT * only AFTER proposal', async () => {
+  it('1. Compares ROLE anon column/table privileges and blocks internal columns & SELECT * after migration 001400', async () => {
     const privBefore = await queryColumnPrivilegesForRole(dbBefore, 'anon');
     const privAfter = await queryColumnPrivilegesForRole(dbAfter, 'anon');
 
@@ -229,7 +165,18 @@ describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Ha
       ministry_id: false,
       is_published: false,
       deleted_at: false,
+      created_at: false,
     });
+
+    const anonWritePrivs = await dbAfter.asService((q) =>
+      q<{ ins: boolean; upd: boolean; del: boolean }>(
+        `SELECT
+           has_table_privilege('anon', 'public.church_contents', 'INSERT') AS ins,
+           has_table_privilege('anon', 'public.church_contents', 'UPDATE') AS upd,
+           has_table_privilege('anon', 'public.church_contents', 'DELETE') AS del`,
+      ),
+    );
+    expect(anonWritePrivs[0]).toEqual({ ins: false, upd: false, del: false });
 
     // BEFORE: ROLE anon leaks author_account_id and last_edited_by_account_id on verified rows
     const beforeSensitive = await dbBefore.asAnon((q) =>
@@ -276,7 +223,7 @@ describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Ha
     expect(afterPublicCols.some((r) => r.title === 'Rascunho Interno Igreja Verificada')).toBe(false);
   });
 
-  it('2. Keeps ROLE anon strictly blocked on pending church_contents before and after hardening', async () => {
+  it('2. Keeps ROLE anon strictly blocked on pending church_contents and unpublished drafts before and after 001400', async () => {
     const beforePending = await dbBefore.asAnon((q) =>
       q<{ id: string }>(
         `SELECT id::text FROM public.church_contents WHERE church_id = $1`,
@@ -300,6 +247,17 @@ describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Ha
     expect(authPrivAfter).toEqual(authPrivBefore);
     expect(authPrivAfter.author_account_id).toBe(true);
     expect(authPrivAfter.last_edited_by_account_id).toBe(true);
+    expect(authPrivAfter.created_at).toBe(true);
+
+    const authTablePrivs = await dbAfter.asService((q) =>
+      q<{ sel: boolean; ins: boolean; upd: boolean }>(
+        `SELECT
+           has_table_privilege('authenticated', 'public.church_contents', 'SELECT') AS sel,
+           has_table_privilege('authenticated', 'public.church_contents', 'INSERT') AS ins,
+           has_table_privilege('authenticated', 'public.church_contents', 'UPDATE') AS upd`,
+      ),
+    );
+    expect(authTablePrivs[0]).toEqual({ sel: true, ins: true, upd: true });
 
     const pastorClaims = {
       sub: STAGE2_SEED_IDS.pastorId,

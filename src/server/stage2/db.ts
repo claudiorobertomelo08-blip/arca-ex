@@ -171,11 +171,11 @@ export interface Stage2Db {
   markTotpEnrolled: (accountId: string, step: number) => Promise<boolean>;
 }
 
-function getOrderedMigrationFiles(): string[] {
+function getOrderedMigrationFiles(maxMigrationPrefix?: string): string[] {
   const dir = path.resolve(process.cwd(), 'supabase/migrations');
   return fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith('.sql'))
+    .filter((f) => f.endsWith('.sql') && (!maxMigrationPrefix || f <= `${maxMigrationPrefix}~`))
     .sort()
     .map((f) => path.join(dir, f));
 }
@@ -507,11 +507,14 @@ async function seedIsolatedStage2Data(pg: PGlite): Promise<void> {
   );
 }
 
-export async function createStage2Db(opts?: { seedData?: boolean }): Promise<Stage2Db> {
+export async function createStage2Db(opts?: {
+  seedData?: boolean;
+  maxMigrationPrefix?: string;
+}): Promise<Stage2Db> {
   const pg = new PGlite();
   await pg.exec(LOCAL_AUTH_BOOTSTRAP_SQL);
 
-  for (const file of getOrderedMigrationFiles()) {
+  for (const file of getOrderedMigrationFiles(opts?.maxMigrationPrefix)) {
     const sql = fs.readFileSync(file, 'utf8');
     await pg.exec(sql);
   }
@@ -705,8 +708,13 @@ export async function createStage2Db(opts?: { seedData?: boolean }): Promise<Sta
   };
 }
 
-export function createIsolatedStage2Db(): Promise<Stage2Db> {
-  return createStage2Db({ seedData: true });
+export function createIsolatedStage2Db(opts?: {
+  maxMigrationPrefix?: string;
+}): Promise<Stage2Db> {
+  return createStage2Db({
+    seedData: true,
+    maxMigrationPrefix: opts?.maxMigrationPrefix,
+  });
 }
 
 let sharedDbPromise: Promise<Stage2Db> | null = null;
