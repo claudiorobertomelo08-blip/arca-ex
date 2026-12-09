@@ -177,6 +177,14 @@ async function queryColumnPrivilegesForRole(db: Stage2Db, role: 'anon' | 'authen
   return rows[0];
 }
 
+/**
+ * Escopo desta suíte comparativa (PGlite isolado, sem alterar migrations):
+ * - Compara privilégios de coluna e políticas RLS de public.church_contents (dbBefore vs dbAfter em memória);
+ * - Valida consultas públicas SSR (resolvePublicChurchBySlug), views públicas selecionadas
+ *   (directory/sitemap/profiles/artists), RPC resolve_public_church_by_slug, API de conteúdo
+ *   (/api/churches/:churchId/contents) e cenários de autorização pelos 14 Elos.
+ * - NÃO substitui a suíte completa `npm run test:all` (Etapas 1, 2 e 2B) nem constitui teste HTTP E2E do Next.js.
+ */
 describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Hardening de public.church_contents (Sem Alterar Migrations)', () => {
   let dbBefore: Stage2Db;
   let dbAfter: Stage2Db;
@@ -377,7 +385,7 @@ describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Ha
     expect(outsiderVerifiedDraft).toEqual([]);
   });
 
-  it('4. Verifies SSR public queries, SECURITY DEFINER RPC, directory/sitemap views, and Stage 1/2/B2 church_management parity remain 100% functional after hardening', async () => {
+  it('4. Verifies SSR public queries, SECURITY DEFINER RPC, selected public views, and /api/churches/:churchId/contents authorization remain functional after hardening', async () => {
     // Public SSR query parity (before vs after)
     const verifiedBefore = await resolvePublicChurchBySlug('igreja-esperanca', dbBefore);
     const verifiedAfter = await resolvePublicChurchBySlug('igreja-esperanca', dbAfter);
@@ -419,7 +427,7 @@ describe('Etapa 2B — Bloco B3 Revisão: Testes Comparativos Antes/Depois do Ha
     expect(Number(otherViewsCount.profiles)).toBeGreaterThanOrEqual(1);
     expect(Number(otherViewsCount.artists)).toBeGreaterThanOrEqual(1);
 
-    // Stage 1/2/B2 authenticated API mutation & read parity on hardened dbAfter
+    // Authenticated API content mutation & read check (/api/churches/:churchId/contents) on hardened dbAfter
     const config = getStage2RuntimeConfig();
     const rateLimiter = new SlidingWindowRateLimiter();
     const pastorToken = await signHs256Jwt(

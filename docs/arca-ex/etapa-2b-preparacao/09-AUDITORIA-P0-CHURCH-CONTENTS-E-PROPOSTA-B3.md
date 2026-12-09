@@ -1,6 +1,6 @@
 # Auditoria Complementar P0 (`ROLE anon` × `public.church_contents`) e Proposta Definitiva de Hardening — Bloco B3
 
-**Referências auditadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`) e `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
+**Referências auditadas:** Commits `fa2d332aaa7508d5707ba5d762503abfee2d1026` (`fa2d332`), `bb110f89cf6b45851aa40d0d7757b92ff3abb206` (`bb110f8`) e `edaef8844cd5241180b7c17b9519dd2b3d367ff2` (`edaef88`) no repositório oficial `claudiorobertomelo08-blip/arca-ex`.  
 **Regra normativa:** `D2B-02` (igreja `pending` acessível apenas por slug exato com aviso institucional e `noindex, nofollow`, sem exposição de perfil institucional completo ou conteúdos públicos), `Elo 11` (proteção de colunas sensíveis) e `14 Elos` (`authorize_14_links`).  
 **Estado de alteração em banco/migrations:** **NENHUMA migration (`000100..001300`) foi modificada e NENHUMA migration corretiva foi criada ou aplicada nesta execução.** A SQL abaixo permanece estritamente como **proposta definitiva para decisão expressa do fundador**.
 
@@ -122,16 +122,16 @@ CREATE POLICY church_contents_select_authenticated ON public.church_contents
 
 ## 4. Verificação Empírica de Impacto sobre RLS, Views, RPCs e SSR
 
-Todos os impactos abaixo foram **validados empiricamente** (não presumidos) pela suíte comparativa `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` executada em duas instâncias isoladas `PGlite` (`dbBefore` = `000100..001300` atual; `dbAfter` = `000100..001300` + SQL proposta aplicada somente em memória):
+Todos os impactos específicos abaixo foram **validados empiricamente** (não presumidos) pela suíte comparativa `tests/stage2b/03c-church-contents-hardening-comparative.test.ts` (4 testes em `PGlite`, comparando `dbBefore` = `000100..001300` atual vs `dbAfter` = `000100..001300` + SQL proposta aplicada somente em memória). A regressão ampla das Etapas 1, 2 e 2B é verificada separadamente pela suíte completa `npm run test:all` (15 arquivos / 75 testes em `PGlite`), e não pela suíte `03c` isoladamente:
 
 1. **Avaliação das políticas RLS sem conceder `deleted_at`/`is_published` a `anon`:**
    - **Comprovado no `PGlite`:** `SELECT id, church_id, content_type, title, body FROM public.church_contents` sob `ROLE anon` continua executando sem erro e filtrando `deleted_at IS NULL AND is_published = true` via `church_contents_select_public_anon`, pois o PostgreSQL avalia a expressão `USING (...)` sem exigir `SELECT` do chamador sobre colunas não projetadas/referenciadas na consulta externa.
-2. **RPC `SECURITY DEFINER` (`public.resolve_public_church_by_slug`) e SSR `apps/web-public`:**
-   - **Comprovado no `PGlite`:** a RPC `resolve_public_church_by_slug` executa com privilégios do proprietário (`postgres`) e segue retornando exatamente os mesmos conteúdos para `verified` e `[]` para `pending`, preservando `listVerifiedDirectoryChurches` e `listVerifiedSitemapChurches`.
-3. **Views existentes (`public_churches_directory_view`, `public_churches_sitemap_view`, `public_profiles_directory_view`, `public_artists_directory_view`):**
-   - Nenhuma view do schema lê `public.church_contents`; todas foram testadas após aplicação em `dbAfter` e permaneceram 100% funcionais.
+2. **RPC `SECURITY DEFINER` (`public.resolve_public_church_by_slug`) e consultas públicas SSR:**
+   - **Comprovado no `PGlite`:** a RPC `resolve_public_church_by_slug` executa com privilégios do proprietário (`postgres`) e segue retornando exatamente os mesmos conteúdos para `verified` e `[]` para `pending`, preservando `listVerifiedDirectoryChurches` e `listVerifiedSitemapChurches` em processo Node (sem teste HTTP E2E real contra servidor Next.js).
+3. **Views selecionadas (`public_churches_directory_view`, `public_churches_sitemap_view`, `public_profiles_directory_view`, `public_artists_directory_view`):**
+   - Nenhuma dessas views lê `public.church_contents`; as quatro foram consultadas sob `ROLE anon` após a aplicação em `dbAfter` e permaneceram funcionais.
 4. **`ROLE authenticated` e acesso de gestores em igrejas `pending` (14 Elos):**
-   - **Comprovado no `PGlite`:** `REVOKE SELECT ... FROM PUBLIC, anon` executado como `postgres` **não afeta** `ROLE authenticated`; gestores autorizados (via `authorize_14_links`) em igreja `pending` continuam lendo publicados e rascunhos (inclusive `author_account_id`), criando via `/api/churches/:churchId/contents` (`201`) e listando (`200`), enquanto usuários autenticados sem vínculo seguem recebendo `0` linhas.
+   - **Comprovado no `PGlite`:** `REVOKE SELECT ... FROM PUBLIC, anon` executado como `postgres` **não afeta** `ROLE authenticated`; gestores autorizados (via `authorize_14_links`) em igreja `pending` continuam lendo publicados e rascunhos (inclusive `author_account_id`), criando via `POST /api/churches/:churchId/contents` (`201`) e listando via `GET` (`200`), enquanto usuários autenticados sem vínculo seguem recebendo `0` linhas.
 
 ---
 
@@ -145,7 +145,7 @@ Todos os impactos abaixo foram **validados empiricamente** (não presumidos) pel
 | `ROLE anon`: leitura de conteúdos em igreja `pending` | `0` linhas (`001200` ativo) | **`0` linhas** | **VALIDADO** |
 | Gestor `authenticated` (`14 Elos`) lendo publicados + rascunhos da própria igreja `pending` | `2` linhas (com `author_account_id`) | **Idêntico** (`2` linhas, `has_column_privilege` preservado) | **VALIDADO** |
 | Líder com escopo restrito (`louvorLeaderId`) vs usuário autenticado sem vínculo em `pending` e rascunhos `verified` | `0` linhas | **`0` linhas** | **VALIDADO** |
-| Regressão SSR (`resolvePublicChurchBySlug`), views públicas (`directory`, `sitemap`, `profiles`, `artists`) e API `handleStage2bRequest` (`POST`/`GET /api/churches/:id/contents`) | Funcional | **100% Idêntico / Funcional** | **VALIDADO** |
+| Consultas públicas SSR (`resolvePublicChurchBySlug`), views selecionadas (`directory`, `sitemap`, `profiles`, `artists`), RPC e API de conteúdo (`/api/churches/:id/contents` `POST`/`GET`) | Funcional | **Idêntico / Funcional (em `PGlite`)** | **VALIDADO** |
 
 ---
 
@@ -155,5 +155,5 @@ Todos os impactos abaixo foram **validados empiricamente** (não presumidos) pel
    - Com a restrição de colunas proposta, qualquer cliente anônimo que tentar `SELECT *` ou filtrar explicitamente por `is_published`, `deleted_at`, `created_at`, `unit_id`, `ministry_id` ou `author_account_id` diretamente em `/rest/v1/church_contents` receberá erro PostgreSQL `42501 permission denied`. Esse é o comportamento desejado de defesa em profundidade (análogo ao de `public.churches`), exigindo que clientes anônimos utilizem apenas a projeção explícita das 8 colunas públicas ou a RPC `resolve_public_church_by_slug(text)`.
 2. **Histórico literal de `001100`:**
    - Como migrations já publicadas não são editadas retroativamente sem autorização, `20261206001100` mantém seu texto original no histórico (mitigado por `001200` na execução sequencial completa e reforçado caso a migration `001400` seja autorizada).
-3. **Limites de execução externa ainda não cobertos no sandbox:**
-   - Testes executados em `PGlite` local (não contra Postgres remoto Supabase), sem runtime `deno` instalado (`DENO_NOT_INSTALLED`) e sem teste HTTP contra servidor Next.js real (`next start`) nem CI no GitHub Actions.
+3. **Limites de execução externa e cobertura ainda não realizada no sandbox:**
+   - Testes executados exclusivamente em `PGlite` local no sandbox (não contra Postgres remoto Supabase), sem runtime `deno` instalado (`DENO_NOT_INSTALLED`), **sem validação HTTP E2E real contra servidor Next.js em execução (`next start`)** e **sem execuções ou status checks de CI independente no GitHub Actions** para os commits `fa2d332`, `bb110f8` e `edaef88`.
