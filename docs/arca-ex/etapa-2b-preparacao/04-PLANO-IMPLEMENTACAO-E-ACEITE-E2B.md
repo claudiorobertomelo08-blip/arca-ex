@@ -1,8 +1,8 @@
 # Plano de Implementação em Blocos Verificáveis e Critérios de Aceite — Etapa 2B
 
-**Status:** **PLANEJAMENTO PREPARATÓRIO — AGUARDANDO AUDITORIA E AUTORIZAÇÃO DO FUNDADOR PARA INICIAR BLOCO B1**  
+**Status de Execução (Ambiente Isolado):** **Blocos `B1`, `B2`, `B3` e `B4` concluídos exclusivamente no ambiente isolado de desenvolvimento** (`B3` consolidado até `3e9f579`; **`B4` consolidado após correções P0 no commit `f8b22df895cc00f33339c4407fad30f02783be86` — ver `11-RELATORIO-ENTREGA-BLOCO-B4.md`**). **Blocos `B5`, `B6` e `B7` NÃO iniciados; `Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
 **Entregáveis Cobertos:** **Entregável 6** (Plano de Implementação em Blocos Pequenos e Verificáveis) e **Entregável 7** (Critérios de Teste e Aceite de Cada Bloco)  
-**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md)
+**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md)
 
 ---
 
@@ -71,9 +71,12 @@
 ---
 
 ### Bloco `B4` — Autenticação Consumidor, Preservação de Origem/Convite e Fluxos de Retorno
-- **Dependências resolvidas:** `DEP-06`, `DEP-17` (`supabase/config.toml`).
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA E AUDITADA NO COMMIT `f8b22df895cc00f33339c4407fad30f02783be86` (`f8b22df`)** *(sucedendo a revisão P0 do commit `2990f91`; ver detalhes completos em [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md))*.
+  - Resultados declarados no ambiente isolado: **83/83 testes (`16/16` arquivos em `npm run test:all`)**, `typecheck` e `build` aprovados em ambiente isolado (sem validação independente no GitHub Actions).
+  - Ressalvas mantidas abertas antes de produção: **`Stage2Db` continua baseado em `PGlite` isolado** (conexão persistente com PostgreSQL remoto pendente), sem validação ponta a ponta com Supabase Cloud / Google OAuth / SMTP reais, store distribuído de nonces pendente, domínio/callback definitivo `D2B-01` pendente do fundador e ausência de CI independente + HTTP E2E externo.
+- **Dependências resolvidas no ambiente isolado:** `DEP-06`, `DEP-17` (`supabase/config.toml`).
 - **Escopo de implementação:**
-  - Implementar `src/server/stage2b/authConsumerAdapter.ts` (contrato unificado GoTrue para produção + adaptador isolado `isolated_pglite` honesto para cadastro, login e simulação OAuth de consumidor em sandbox emitindo `web_consumer`);
+  - Implementar `src/server/stage2b/authConsumerAdapter.ts` (separação explícita entre `supabase_gotrue` obrigatório em produção com PKCE `S256` + verificação de token externo + `GET /auth/v1/user` + emissão isolada `web_consumer`, e `isolated_pglite` restrito a dev/testes);
   - Implementar assinatura/selagem anti-*Open-Redirect* de `origin` e convite em cookie `HttpOnly` (`ark_origin_ctx`, sem vazar código na URL pós-callback) e páginas `/entrar`, `/cadastro`, `/recuperar-acesso` (`OBS-38`) e `/auth/callback`, todas com `Referrer-Policy: no-referrer`, `Cache-Control: no-store` e zero scripts externos.
 - **Testes obrigatórios (`tests/stage2b/04-auth-origin-and-open-redirect.test.ts`):**
   - Cadastro e-mail e fluxo Google OAuth preservam origem e convite e convergem `1:1` para `public.accounts (person_ref)` sem criar vínculo silencioso antes da confirmação expressa;

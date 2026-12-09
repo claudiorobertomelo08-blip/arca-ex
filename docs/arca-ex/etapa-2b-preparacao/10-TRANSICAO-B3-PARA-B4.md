@@ -1,16 +1,16 @@
 # Transição Técnica e Preparação de Continuidade — Bloco B3 → Bloco B4 (Etapa 2B)
 
-**Status:** **AUTORIZAÇÃO EXPRESSA DO FUNDADOR CONCEDIDA PARA IMPLEMENTAÇÃO DO BLOCO B4 NO AMBIENTE ISOLADO DE DESENVOLVIMENTO (B3 ISOLADO CONCLUÍDO; NÃO EQUIVALE A PRONTIDÃO DE PRODUÇÃO/DEPLOY)**  
+**Status:** **CONSTRUÇÃO ISOLADA DO BLOCO B4 CONCLUÍDA NO COMMIT `f8b22df895cc00f33339c4407fad30f02783be86` (MANTIDAS AS RESSALVAS EXTERNAS; B5–B7 NÃO INICIADOS; NÃO EQUIVALE A PRONTIDÃO DE PRODUÇÃO/DEPLOY)**  
 **Protocolo Obrigatório:** Gemini constrói, testa e documenta · ChatGPT revisa e orienta · GitHub registra · O fundador decide.  
 **Repositório oficial:** `claudiorobertomelo08-blip/arca-ex`  
-**Base consolidada de referência:** Commits publicados até `3e9f579b99d3cadf31a3339703d8295ea0ffdccc` (`3e9f579`, incluindo `0cebea1` e `98009db`) e relatórios `06-RELATORIO-VALIDACAO-FINAL-B1.md`, `07-RELATORIO-ENTREGA-BLOCO-B2.md`, `08-RELATORIO-ENTREGA-BLOCO-B3.md` e `09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`.  
+**Base consolidada de referência:** B3 publicado até `3e9f579b99d3cadf31a3339703d8295ea0ffdccc` (`3e9f579`, incluindo `0cebea1` e `98009db`) e **Bloco B4 corrigido e auditado em `f8b22df895cc00f33339c4407fad30f02783be86` (`f8b22df`, sucedendo `2990f91`)** — ver [`06-RELATORIO-VALIDACAO-FINAL-B1.md`](./06-RELATORIO-VALIDACAO-FINAL-B1.md), [`07-RELATORIO-ENTREGA-BLOCO-B2.md`](./07-RELATORIO-ENTREGA-BLOCO-B2.md), [`08-RELATORIO-ENTREGA-BLOCO-B3.md`](./08-RELATORIO-ENTREGA-BLOCO-B3.md), [`09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md`](./09-AUDITORIA-P0-CHURCH-CONTENTS-E-PROPOSTA-B3.md) e [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md).  
 **Base normativa:** `00-ESPECIFICACAO-ETAPA-2B.md` · `01-FLUXOGRAMAS-ENTRADA-IGREJA.md` · `05-REGISTRO-DECISOES-PENDENTES-E2B.md` · `00-RESUMO-EXECUTIVO-E-DIAGNOSTICO-E2B.md` · `01-MATRIZ-DEPENDENCIAS-E2B.md` · `03-CONTRATOS-E-INTERFACES-E2B.md` · `04-PLANO-IMPLEMENTACAO-E-ACEITE-E2B.md` · `ADR-001 Rev.1` · `ADR-002` & `ADR-002 Rev.1` · `ADR-003` · `ADR-004`.
 
 > **Regra de separação conceitual deste documento:**  
-> - **`[Fato Consolidado]`**: implementado, verificado em inspeção/sandbox e/ou aprovado formalmente pelo fundador até o commit `3e9f579`.  
+> - **`[Fato Consolidado]`**: implementado, verificado no ambiente isolado e auditado até o commit `3e9f579` (B3) e `f8b22df895cc00f33339c4407fad30f02783be86` (B4 — ver `11-RELATORIO-ENTREGA-BLOCO-B4.md`).  
 > - **`[Autorizado em B4]`**: escopo oficial do Bloco B4 expressamente autorizado pelo fundador para implementação no ambiente isolado (não autoriza B5, B6, B7 nem produção).  
-> - **`[Risco]`**: vulnerabilidade potencial, lacuna de ambiente ou restrição operacional que requer mitigação durante B4 ou antes de produção.  
-> - **`[Pendência]`**: validação externa (CI independente, HTTP E2E real, Deno, banco remoto) ou decisão exclusiva de produção (`D2B-01`, segredos reais, deploy), mantida aberta sem bloquear a construção isolada do B4.
+> - **`[Risco]`**: vulnerabilidade potencial, lacuna de ambiente ou restrição operacional que requer mitigação antes de produção.  
+> - **`[Pendência]`**: validação externa (Supabase Cloud/GoTrue/Google OAuth/SMTP reais, conexão persistente com PostgreSQL remoto substituindo `Stage2Db` em `PGlite` isolado, store distribuído de nonces, CI independente no GitHub Actions, HTTP E2E real e Deno) ou decisão exclusiva de produção (`D2B-01`, segredos reais, deploy).
 
 ---
 
@@ -139,9 +139,9 @@ Para um futuro fechamento válido do **Bloco B4**, todas as condições abaixo d
 
 ---
 
-## 7. Escopo Autorizado vs Deliberações Futuras do Fundador
+## 7. Escopo Autorizado, Fechamento Isolado do B4 e Deliberações Futuras do Fundador
 
-1. **Autorização vigente:** o fundador autorizou expressamente a implementação integral do **Bloco B4** no ambiente isolado de desenvolvimento, mantendo as pendências externas (`CI`, `HTTP E2E real`, `Deno`, `Supabase remoto`) claramente documentadas como validações pendentes de pré-produção.
+1. **Fechamento isolado do Bloco B4 (`f8b22df895cc00f33339c4407fad30f02783be86`):** conforme autorização concedida neste documento, a construção isolada do **Bloco B4** foi implementada, corrigida na revisão P0 e auditada diretamente no commit **`f8b22df895cc00f33339c4407fad30f02783be86`** (`11-RELATORIO-ENTREGA-BLOCO-B4.md`), mantendo expressamente abertas todas as ressalvas externas (`Stage2Db` ainda baseado em `PGlite` isolado aguardando conexão persistente com PostgreSQL remoto, ausência de validação ponta a ponta com Supabase Cloud / Google OAuth / SMTP reais, store distribuído de nonces, domínio/callback `D2B-01`, CI independente no GitHub Actions, HTTP E2E externo e Deno).
 2. **Decisões que continuam expressamente FORA da autorização atual (dependem de deliberação separada futura):**
    - Execução dos **Blocos B5, B6 e B7**;
    - Aplicação de migrations (`000100..001400`) no **Supabase remoto / banco oficial**;
