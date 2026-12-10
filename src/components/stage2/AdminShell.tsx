@@ -13,6 +13,7 @@ import {
   ScrollText,
   LogOut,
   Lock,
+  QrCode,
 } from 'lucide-react';
 import type { AdminSession } from '../../types/stage2';
 import { ChurchAdminPanel, type ChurchTabId } from './ChurchAdminPanel';
@@ -56,6 +57,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     { id: 'governance', label: 'Governança 14 Elos', icon: <Shield className="w-4 h-4" /> },
     { id: 'contents', label: 'Conteúdos Não-Vídeo', icon: <FileText className="w-4 h-4" /> },
     { id: 'prayers', label: 'Pedidos de Oração', icon: <HeartHandshake className="w-4 h-4" /> },
+    { id: 'invites', label: 'QR Code & Convites', icon: <QrCode className="w-4 h-4" /> },
   ];
 
   const sovereignNav: Array<{ id: SovereignTabId; label: string; icon: React.ReactNode }> = [

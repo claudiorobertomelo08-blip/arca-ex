@@ -11,8 +11,20 @@ import {
   Ban,
   Plus,
   Send,
+  QrCode,
+  Download,
+  Copy,
+  Share2,
+  PauseCircle,
+  PlayCircle,
+  RefreshCw,
+  XCircle,
 } from 'lucide-react';
-import { adminClient, AdminApiError } from '../../lib/adminClient';
+import {
+  adminClient,
+  AdminApiError,
+  type InviteQrAssetsPayload,
+} from '../../lib/adminClient';
 import type {
   ChurchContentItem,
   ChurchMembershipRow,
@@ -26,8 +38,15 @@ import type {
   PrayerRequestItem,
   PrayerResponseItem,
 } from '../../types/stage2';
+import type { ChurchInviteSummary } from '../../types/stage2b';
 
-export type ChurchTabId = 'profile' | 'memberships' | 'governance' | 'contents' | 'prayers';
+export type ChurchTabId =
+  | 'profile'
+  | 'memberships'
+  | 'governance'
+  | 'contents'
+  | 'prayers'
+  | 'invites';
 
 interface ChurchAdminPanelProps {
   token: string;
@@ -78,6 +97,14 @@ export const ChurchAdminPanel: React.FC<ChurchAdminPanelProps> = ({
   const [contents, setContents] = useState<ChurchContentItem[]>([]);
   const [prayers, setPrayers] = useState<PrayerRequestItem[]>([]);
   const [prayerResponses, setPrayerResponses] = useState<PrayerResponseItem[]>([]);
+  const [invites, setInvites] = useState<ChurchInviteSummary[]>([]);
+  const [confirmManagerInvite, setConfirmManagerInvite] = useState(false);
+  const [inviteActionBusy, setInviteActionBusy] = useState(false);
+  const [activeQrSession, setActiveQrSession] = useState<{
+    churchId: string;
+    joinPath: string;
+    qrAssets: InviteQrAssetsPayload;
+  } | null>(null);
 
   // Form states
   const [profileForm, setProfileForm] = useState({
@@ -141,13 +168,14 @@ export const ChurchAdminPanel: React.FC<ChurchAdminPanelProps> = ({
         accepting_memberships: overview.church.accepting_memberships,
       });
 
-      const [memRes, govRes, contRes, prayRes] = await Promise.all([
+      const [memRes, govRes, contRes, prayRes, invRes] = await Promise.all([
         adminClient.getMemberships(token, churchId).catch(() => ({ memberships: [] })),
         adminClient
           .getGovernance(token, churchId)
           .catch(() => ({ units: [], ministries: [], roles: [], permissions: [], assignments: [] })),
         adminClient.getContents(token, churchId).catch(() => ({ contents: [] })),
         adminClient.getPrayers(token, churchId).catch(() => ({ requests: [], responses: [] })),
+        adminClient.getChurchInvites(token, churchId).catch(() => ({ invites: [] })),
       ]);
 
       setMemberships(memRes.memberships);
@@ -159,6 +187,7 @@ export const ChurchAdminPanel: React.FC<ChurchAdminPanelProps> = ({
       setContents(contRes.contents);
       setPrayers(prayRes.requests);
       setPrayerResponses(prayRes.responses);
+      setInvites(invRes.invites);
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 403) {
         await onContextInvalidated();
@@ -174,8 +203,10 @@ export const ChurchAdminPanel: React.FC<ChurchAdminPanelProps> = ({
   }, [token, churchId, onContextInvalidated]);
 
   useEffect(() => {
+    setActiveQrSession((prev) => (prev?.churchId === churchId ? prev : null));
+    setConfirmManagerInvite(false);
     void loadChurchWorkspace();
-  }, [loadChurchWorkspace]);
+  }, [loadChurchWorkspace, churchId]);
 
   const runMutation = async (fn: () => Promise<unknown>, successMessage: string) => {
     setErrorMsg(null);
@@ -214,6 +245,7 @@ export const ChurchAdminPanel: React.FC<ChurchAdminPanelProps> = ({
     { id: 'governance', label: 'Governança 14 Elos', icon: <Shield className="w-4 h-4" /> },
     { id: 'contents', label: 'Conteúdos Não-Vídeo', icon: <FileText className="w-4 h-4" /> },
     { id: 'prayers', label: 'Pedidos de Oração', icon: <HeartHandshake className="w-4 h-4" /> },
+    { id: 'invites', label: 'QR Code & Convites', icon: <QrCode className="w-4 h-4" /> },
   ];
 
   const activeMembers = memberships.filter((m) => m.status === 'active');
@@ -1085,6 +1117,376 @@ export const ChurchAdminPanel: React.FC<ChurchAdminPanelProps> = ({
                   </div>
                 );
               })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: QR Code & Institutional Invites (D2B-04, D2B-07, D2B-09) */}
+      {activeTab === 'invites' && (
+        <div className="space-y-6">
+          <div className="border border-slate-800 rounded-lg bg-[#111622] p-6 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100">
+                  QR Code Institucional e Convite de Ingresso (D2B-04 · D2B-07 · D2B-09)
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  O QR Code usa o ID imutável da igreja (<span className="font-mono">/i/&lt;uuid&gt;#c=...</span>), nunca depende do slug público e cria somente vínculo básico sem cargos.
+                </p>
+              </div>
+              <div className="text-xs font-mono tabular-nums text-slate-300 space-y-0.5 md:text-right">
+                <div>Verificação: {church.verification_status}</div>
+                <div>
+                  Nível 1 (accepting_memberships):{' '}
+                  {church.accepting_memberships ? 'ativo' : 'suspenso'}
+                </div>
+              </div>
+            </div>
+
+            {church.verification_status !== 'verified' ? (
+              <div className="border border-amber-500/30 rounded-md bg-amber-950/20 p-5 space-y-2">
+                <p className="text-sm font-semibold text-amber-200">
+                  Geração e ativação de QR Code bloqueadas (D2B-07)
+                </p>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Cadastro não equivale a reconhecimento institucional. Somente igrejas com{' '}
+                  <span className="font-mono">verification_status = &apos;verified&apos;</span> pelo Painel Soberano podem ativar, gerar ou compartilhar QR Code oficial.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {(() => {
+                  const activeInvite = invites.find((i) => i.status === 'active') ?? null;
+                  const pausedInvite = invites.find((i) => i.status === 'paused') ?? null;
+                  const currentInvite = activeInvite ?? pausedInvite;
+                  const sessionQr =
+                    activeQrSession?.churchId === churchId && activeInvite ? activeQrSession : null;
+
+                  const triggerInviteAction = async (
+                    action: 'activate' | 'pause' | 'resume' | 'rotate' | 'revoke',
+                  ) => {
+                    setInviteActionBusy(true);
+                    setErrorMsg(null);
+                    setFeedbackMsg(null);
+                    try {
+                      const publicOrigin =
+                        typeof window !== 'undefined' ? window.location.origin : undefined;
+                      const res = await adminClient.manageChurchInvite(token, churchId, action, {
+                        confirmManager: action === 'activate' || action === 'rotate' ? confirmManagerInvite : undefined,
+                        publicOrigin,
+                      });
+                      if ((action === 'activate' || action === 'rotate') && res.joinPath && res.qrAssets) {
+                        setActiveQrSession({
+                          churchId,
+                          joinPath: res.joinPath,
+                          qrAssets: res.qrAssets,
+                        });
+                        setConfirmManagerInvite(false);
+                      } else if (action === 'pause' || action === 'revoke') {
+                        setActiveQrSession(null);
+                      }
+                      const labels: Record<typeof action, string> = {
+                        activate: 'QR Code institucional ativado com sucesso (hash armazenado sem texto puro).',
+                        pause: 'Convite pausado (Nível 2). A página pública da igreja permanece inalterada.',
+                        resume: 'Convite reativado com sucesso.',
+                        rotate: 'Código rotacionado: o QR anterior foi imediatamente invalidado.',
+                        revoke: 'Convite revogado permanentemente.',
+                      };
+                      setFeedbackMsg(labels[action]);
+                      await loadChurchWorkspace();
+                    } catch (err) {
+                      if (
+                        err instanceof AdminApiError &&
+                        err.code === 'FORBIDDEN_CHURCH_CONTEXT_OR_REVOKED'
+                      ) {
+                        await onContextInvalidated();
+                      }
+                      setErrorMsg(
+                        err instanceof AdminApiError
+                          ? err.message
+                          : 'Erro ao gerenciar convite da igreja.',
+                      );
+                    } finally {
+                      setInviteActionBusy(false);
+                    }
+                  };
+
+                  const handleDownload = async (format: 'svg' | 'png') => {
+                    if (!sessionQr) return;
+                    setInviteActionBusy(true);
+                    setErrorMsg(null);
+                    try {
+                      const publicOrigin =
+                        typeof window !== 'undefined' ? window.location.origin : undefined;
+                      const { blob, filename } = await adminClient.downloadChurchQrBlob(
+                        token,
+                        churchId,
+                        sessionQr.joinPath,
+                        format,
+                        publicOrigin,
+                      );
+                      const objectUrl = URL.createObjectURL(blob);
+                      const anchor = document.createElement('a');
+                      anchor.href = objectUrl;
+                      anchor.download = filename;
+                      document.body.appendChild(anchor);
+                      anchor.click();
+                      anchor.remove();
+                      URL.revokeObjectURL(objectUrl);
+                      setFeedbackMsg(`Arquivo ${filename} baixado com segurança.`);
+                    } catch (err) {
+                      setErrorMsg(
+                        err instanceof AdminApiError
+                          ? err.message
+                          : 'Erro ao gerar download do QR Code.',
+                      );
+                    } finally {
+                      setInviteActionBusy(false);
+                    }
+                  };
+
+                  const handleCopyUrl = async () => {
+                    if (!sessionQr) return;
+                    try {
+                      await navigator.clipboard.writeText(sessionQr.qrAssets.joinUrl);
+                      setFeedbackMsg('Endereço oficial de convite copiado para a área de transferência.');
+                    } catch {
+                      setErrorMsg('Não foi possível acessar a área de transferência do navegador.');
+                    }
+                  };
+
+                  const handleShare = async () => {
+                    if (!sessionQr) return;
+                    const shareUrl = sessionQr.qrAssets.joinUrl;
+                    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                      try {
+                        await navigator.share({
+                          title: `Convite — ${church.name}`,
+                          text: `Acesse o convite institucional de ${church.name} no ARKA EX:`,
+                          url: shareUrl,
+                        });
+                        setFeedbackMsg('Endereço oficial de convite compartilhado.');
+                        return;
+                      } catch {
+                        // Fall back cleanly to clipboard copy when share sheet is canceled or unavailable
+                      }
+                    }
+                    await handleCopyUrl();
+                  };
+
+                  return (
+                    <>
+                      {/* Control block */}
+                      {!permissions?.can_edit_church ? (
+                        <div className="border border-slate-800 rounded bg-[#0B0F17] p-4 text-xs text-slate-400">
+                          Seu cargo atual não possui permissão <span className="font-mono">churches:manage_church</span> nos 14 elos para gerenciar convites/QR.
+                        </div>
+                      ) : (
+                        <div className="border border-slate-800 rounded-md bg-[#0B0F17] p-5 space-y-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="text-xs text-slate-300 space-y-1">
+                              <div className="font-semibold text-slate-100">
+                                Estado Atual (Nível 2 — Convite Específico)
+                              </div>
+                              {currentInvite ? (
+                                <div className="font-mono text-[11px] text-slate-400 tabular-nums">
+                                  Prefixo: {currentInvite.tokenPrefix} · Status:{' '}
+                                  <span
+                                    className={
+                                      currentInvite.status === 'active'
+                                        ? 'text-emerald-300'
+                                        : 'text-amber-300'
+                                    }
+                                  >
+                                    {currentInvite.status}
+                                  </span>{' '}
+                                  · Confirmado em{' '}
+                                  {new Date(currentInvite.confirmedByManagerAt).toLocaleDateString('pt-BR')}
+                                </div>
+                              ) : (
+                                <div className="text-slate-400">
+                                  Nenhum convite institucional ativo ou pausado no momento.
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <label className="flex items-start gap-2.5 text-xs text-slate-300 cursor-pointer border border-slate-800 rounded p-3 bg-[#111622]">
+                            <input
+                              type="checkbox"
+                              checked={confirmManagerInvite}
+                              onChange={(e) => setConfirmManagerInvite(e.target.checked)}
+                              className="mt-0.5 rounded border-slate-700 bg-[#0B0F17]"
+                            />
+                            <span>
+                              Confirmo expressamente, como gestor autorizado da igreja, a emissão ou rotação do código de convite QR (cria apenas vínculo básico sem cargos).
+                            </span>
+                          </label>
+
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {!currentInvite && (
+                              <button
+                                type="button"
+                                disabled={!confirmManagerInvite || inviteActionBusy}
+                                onClick={() => void triggerInviteAction('activate')}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-xs font-semibold text-slate-950 transition-colors cursor-pointer"
+                              >
+                                <QrCode className="w-4 h-4" />
+                                <span>Ativar QR Code Institucional</span>
+                              </button>
+                            )}
+
+                            {activeInvite && (
+                              <button
+                                type="button"
+                                disabled={inviteActionBusy}
+                                onClick={() => void triggerInviteAction('pause')}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-200 transition-colors cursor-pointer"
+                              >
+                                <PauseCircle className="w-4 h-4" />
+                                <span>Pausar Convite</span>
+                              </button>
+                            )}
+
+                            {pausedInvite && (
+                              <button
+                                type="button"
+                                disabled={inviteActionBusy}
+                                onClick={() => void triggerInviteAction('resume')}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-medium text-emerald-200 transition-colors cursor-pointer"
+                              >
+                                <PlayCircle className="w-4 h-4" />
+                                <span>Reativar Convite</span>
+                              </button>
+                            )}
+
+                            {currentInvite && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!confirmManagerInvite || inviteActionBusy}
+                                  onClick={() => void triggerInviteAction('rotate')}
+                                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-slate-800/80 hover:bg-slate-700 disabled:opacity-50 text-xs font-medium text-slate-100 transition-colors cursor-pointer"
+                                >
+                                  <RefreshCw className="w-4 h-4" />
+                                  <span>Rotacionar Código</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={inviteActionBusy}
+                                  onClick={() => void triggerInviteAction('revoke')}
+                                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-rose-500/40 bg-rose-950/50 hover:bg-rose-900/60 text-xs font-medium text-rose-200 transition-colors cursor-pointer"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                  <span>Revogar</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Active QR Preview & Download/Share */}
+                      {sessionQr ? (
+                        <div className="border border-slate-800 rounded-md bg-[#0B0F17] p-5 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 items-start">
+                          <div className="bg-white p-3 rounded border border-slate-300 flex items-center justify-center">
+                            <img
+                              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(sessionQr.qrAssets.svg)}`}
+                              alt={`QR Code institucional de ${church.name}`}
+                              referrerPolicy="no-referrer"
+                              className="w-52 h-52 object-contain"
+                            />
+                          </div>
+
+                          <div className="space-y-4">
+                            <div>
+                              <h4 className="text-sm font-semibold text-slate-100">
+                                QR Code Pronto para Impressão e Compartilhamento
+                              </h4>
+                              <p className="text-xs text-slate-400 mt-1">
+                                Este endereço e os arquivos abaixo ficam mantidos somente na memória desta sessão e nunca são gravados em disco ou localStorage.
+                              </p>
+                            </div>
+
+                            <div className="border border-slate-800 rounded bg-[#111622] px-3 py-2 font-mono text-xs text-slate-200 break-all">
+                              {sessionQr.qrAssets.joinUrl}
+                            </div>
+
+                            <div className="flex flex-wrap gap-2.5">
+                              <button
+                                type="button"
+                                disabled={inviteActionBusy}
+                                onClick={() => void handleDownload('svg')}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-amber-600 hover:bg-amber-500 text-xs font-semibold text-slate-950 cursor-pointer"
+                              >
+                                <Download className="w-4 h-4" />
+                                <span>Baixar SVG Vetorial</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={inviteActionBusy}
+                                onClick={() => void handleDownload('png')}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-100 cursor-pointer"
+                              >
+                                <Download className="w-4 h-4" />
+                                <span>Baixar PNG 1024×1024</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyUrl()}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#111622] hover:bg-slate-800 text-xs font-medium text-slate-200 cursor-pointer"
+                              >
+                                <Copy className="w-4 h-4" />
+                                <span>Copiar endereço de convite da igreja</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleShare()}
+                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md border border-slate-700 bg-[#111622] hover:bg-slate-800 text-xs font-medium text-slate-200 cursor-pointer"
+                              >
+                                <Share2 className="w-4 h-4" />
+                                <span>Compartilhar</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : activeInvite ? (
+                        <div className="border border-slate-800 rounded-md bg-[#0B0F17] p-4 text-xs text-slate-300 leading-relaxed">
+                          Existe um convite ativo (<span className="font-mono">{activeInvite.tokenPrefix}</span>), mas por segurança o segredo bruto não é armazenado nem reexibido após fechar ou recarregar a sessão. Caso precise de um novo arquivo SVG/PNG para impressão, marque a confirmação acima e clique em <strong>Rotacionar Código</strong>.
+                        </div>
+                      ) : null}
+
+                      {/* Audit history list without secrets */}
+                      <div className="border-t border-slate-800/80 pt-4 space-y-2">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          Histórico de Convites (somente metadados seguros)
+                        </h4>
+                        {invites.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            Nenhum registro de convite emitido até o momento.
+                          </p>
+                        ) : (
+                          <div className="divide-y divide-slate-800/70 border border-slate-800 rounded bg-[#0B0F17] text-xs">
+                            {invites.map((inv) => (
+                              <div
+                                key={inv.id}
+                                className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono tabular-nums"
+                              >
+                                <span className="text-slate-200">{inv.tokenPrefix}</span>
+                                <span className="text-slate-400">
+                                  {inv.status} · criado em{' '}
+                                  {new Date(inv.createdAt).toLocaleDateString('pt-BR')}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
             )}
           </div>
         </div>

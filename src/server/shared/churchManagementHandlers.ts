@@ -14,6 +14,8 @@ import {
   SlidingWindowRateLimiter,
   applyInviteSecurityHeaders,
   assertRouteCapability,
+  constantTimeEqual,
+  deriveInviteDbVerifier,
   deriveInviteServerProof,
   extractBearerToken,
   generateCsrngInviteCode,
@@ -27,6 +29,14 @@ import {
 } from '../../../supabase/functions/_shared/security.ts';
 import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from '../stage2/crypto.ts';
 import type { Stage2Db } from '../stage2/db.ts';
+import {
+  generateChurchQrArtifacts,
+  generateChurchQrPngBuffer,
+  generateChurchQrSvg,
+  parseAndValidateJoinPathForChurch,
+  resolveCanonicalPublicOriginForQr,
+  sanitizeQrFilename,
+} from '../stage2b/qrGenerator.ts';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -781,19 +791,59 @@ export async function handleChurchManagementSubPath(
             secrets.inviteHmacPepper,
           );
 
-          const resRows = await db.asAuthenticatedRls(claims, (q) =>
-            q<{ res: Record<string, unknown> }>(
+          const resRows = await db.asAuthenticatedRls(claims, async (q) => {
+            const managed = await q<{ res: Record<string, unknown> }>(
               `SELECT public.manage_church_invite($1::uuid, $2::text, $3::boolean, $4::text, $5::text) AS res`,
               [churchId, sqlAction, true, serverProof, tokenPrefix],
-            ),
-          );
+            );
+            const churchRows = await q<{ slug: string }>(
+              `SELECT slug FROM public.churches WHERE id = $1::uuid LIMIT 1`,
+              [churchId],
+            );
+            return {
+              invite: managed[0].res,
+              slug: churchRows[0]?.slug ?? 'igreja',
+            };
+          });
+
+          const reqUrlOrigin = (() => {
+            try {
+              const parsed = new URL(req.url);
+              if (parsed.hostname && parsed.hostname !== 'localhost') {
+                return parsed.origin;
+              }
+              return process.env.ARKA_PUBLIC_ORIGIN || parsed.origin;
+            } catch {
+              return process.env.ARKA_PUBLIC_ORIGIN || null;
+            }
+          })();
+
+          const requestedOrigin =
+            typeof body.publicOrigin === 'string' && body.publicOrigin.trim()
+              ? body.publicOrigin.trim()
+              : reqUrlOrigin;
+
+          const qrArtifacts = await generateChurchQrArtifacts({
+            publicOrigin: resolveCanonicalPublicOriginForQr(requestedOrigin),
+            churchId,
+            churchSlug: resRows.slug,
+            rawCode,
+          });
 
           return jsonNoStoreResponse(
             {
-              invite: resRows[0].res,
+              invite: resRows.invite,
+              churchSlug: resRows.slug,
               // Exposed once to authorized manager over TLS with no-store & no-referrer for QR generation;
               // uses URL fragment (#c=...) so browsers NEVER send the raw code on the initial HTTP request.
-              joinPath: `/i/${churchId}#c=${rawCode}`,
+              joinPath: qrArtifacts.joinPath,
+              qrAssets: {
+                joinUrl: qrArtifacts.joinUrl,
+                svg: qrArtifacts.svg,
+                pngDataUrl: qrArtifacts.pngDataUrl,
+                svgFilename: qrArtifacts.svgFilename,
+                pngFilename: qrArtifacts.pngFilename,
+              },
             },
             sqlAction === 'activate_initial' ? 201 : 200,
             {},
@@ -808,6 +858,170 @@ export async function handleChurchManagementSubPath(
           ),
         );
         return jsonNoStoreResponse({ invite: resRows[0].res }, 200, {}, true);
+      }
+
+      // Bloco B5: Deterministic Local SVG / 1024x1024 PNG QR Asset Download
+      if (subPath === '/invites/qr') {
+        if (method !== 'POST') {
+          return jsonNoStoreResponse(
+            { error: 'METHOD_NOT_ALLOWED', message: 'Use POST /invites/qr com joinPath e format.' },
+            405,
+            { Allow: 'POST' },
+            true,
+          );
+        }
+
+        const rl = rateLimiter.check(
+          'qr_asset_download',
+          `qr_dl:${getClientKey(req, claims.sub)}`,
+          nowMs,
+        );
+        if (!rl.allowed) {
+          return rateLimit429Response(rl, {
+            'Referrer-Policy': 'no-referrer',
+            'X-Robots-Tag': 'noindex, nofollow',
+          });
+        }
+
+        const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+        const format = body.format === 'png' ? 'png' : body.format === 'svg' ? 'svg' : null;
+        if (!format) {
+          return jsonNoStoreResponse({ error: 'INVALID_QR_FORMAT' }, 400, {}, true);
+        }
+
+        const rawJoinPath = typeof body.joinPath === 'string' ? body.joinPath : '';
+        let parsedJoin: { churchId: string; rawCode: string; joinPath: string };
+        try {
+          parsedJoin = parseAndValidateJoinPathForChurch(rawJoinPath, churchId);
+        } catch (err) {
+          const code = err instanceof Error ? err.message : 'INVALID_QR_JOIN_PATH';
+          const status = code.startsWith('FORBIDDEN_') ? 403 : 400;
+          return jsonNoStoreResponse({ error: code }, status, {}, true);
+        }
+
+        let secrets: InviteServerSecrets;
+        try {
+          secrets = getInviteServerSecrets(inviteSecretsOverride);
+        } catch (err) {
+          return jsonNoStoreResponse(
+            {
+              error: 'INVITE_SERVER_SECRETS_NOT_CONFIGURED',
+              detail: err instanceof Error ? err.message : 'MISSING_SECRET',
+            },
+            503,
+            {},
+            true,
+          );
+        }
+
+        // Enforce 14-links manager authorization + verified church in PostgreSQL RLS
+        const authCheck = await db.asAuthenticatedRls(claims, async (q) => {
+          const permRows = await q<{ ok: boolean }>(
+            `SELECT (
+               public.authorize_14_links('church_admin', $1, NULL, NULL, 'churches', 'manage_church', 'read', 'institutional_admin', 'church', 'church')
+               OR public.authorize_14_links('church_admin', $1, NULL, NULL, 'churches', 'manage_churches', 'read', 'institutional_admin', 'church', 'church')
+             ) AS ok`,
+            [churchId],
+          );
+          if (!permRows[0]?.ok) {
+            return { allowed: false as const, church: null };
+          }
+          const churchRows = await q<{
+            slug: string;
+            verification_status: string;
+            deleted_at: string | null;
+          }>(
+            `SELECT slug, verification_status::text, deleted_at::text
+             FROM public.churches WHERE id = $1::uuid LIMIT 1`,
+            [churchId],
+          );
+          return { allowed: true as const, church: churchRows[0] ?? null };
+        });
+
+        if (!authCheck.allowed) {
+          return jsonNoStoreResponse({ error: 'FORBIDDEN_14_LINKS_READ_INVITES' }, 403, {}, true);
+        }
+        if (!authCheck.church || authCheck.church.deleted_at !== null) {
+          return jsonNoStoreResponse({ error: 'CHURCH_NOT_FOUND' }, 404, {}, true);
+        }
+        if (authCheck.church.verification_status !== 'verified') {
+          return jsonNoStoreResponse({ error: 'CHURCH_NOT_VERIFIED_FOR_QR' }, 403, {}, true);
+        }
+
+        // Verify rawCode matches a currently active invite of this church in constant time
+        const serverProof = await deriveInviteServerProof(
+          churchId,
+          parsedJoin.rawCode,
+          secrets.inviteHmacPepper,
+        );
+        const expectedVerifier = await deriveInviteDbVerifier(churchId, serverProof);
+
+        const activeHashes = await db.asService((q) =>
+          q<{ invite_code_hash: string }>(
+            `SELECT invite_code_hash
+             FROM public.church_invites
+             WHERE church_id = $1::uuid AND status = 'active'`,
+            [churchId],
+          ),
+        );
+
+        let matchesActive = false;
+        for (const row of activeHashes) {
+          if (constantTimeEqual(row.invite_code_hash, expectedVerifier)) {
+            matchesActive = true;
+          }
+        }
+
+        if (!matchesActive) {
+          return jsonNoStoreResponse(
+            { error: 'INVITE_NOT_ACTIVE_OR_INVALID' },
+            404,
+            {},
+            true,
+          );
+        }
+
+        const reqOriginCandidate =
+          typeof body.publicOrigin === 'string' && body.publicOrigin.trim()
+            ? body.publicOrigin.trim()
+            : (() => {
+                try {
+                  return new URL(req.url).origin;
+                } catch {
+                  return null;
+                }
+              })();
+        const publicOrigin = resolveCanonicalPublicOriginForQr(reqOriginCandidate);
+        const joinUrl = `${publicOrigin}${parsedJoin.joinPath}`;
+        const filename = sanitizeQrFilename(authCheck.church.slug, format);
+
+        const downloadHeaders = applyInviteSecurityHeaders(
+          {
+            'Content-Disposition': `attachment; filename="${filename}"`,
+            'X-Robots-Tag': 'noindex, nofollow',
+          },
+          true,
+        );
+
+        if (format === 'svg') {
+          const svg = await generateChurchQrSvg(joinUrl);
+          return new Response(svg, {
+            status: 200,
+            headers: {
+              ...downloadHeaders,
+              'Content-Type': 'image/svg+xml; charset=utf-8',
+            },
+          });
+        }
+
+        const pngBuf = await generateChurchQrPngBuffer(joinUrl);
+        return new Response(new Uint8Array(pngBuf), {
+          status: 200,
+          headers: {
+            ...downloadHeaders,
+            'Content-Type': 'image/png',
+          },
+        });
       }
 
       return jsonNoStoreResponse({ error: 'CHURCH_INVITE_ROUTE_NOT_FOUND' }, 404, {}, true);
@@ -860,7 +1074,22 @@ export async function handleSharedChurchManagementRequest(
     return jsonNoStoreResponse({ error: 'INVALID_CHURCH_ID' }, 400);
   }
 
-  const token = extractBearerToken(req);
+  const bearerToken = extractBearerToken(req);
+  const cookieToken = !bearerToken
+    ? (() => {
+        const cookieHeader = req.headers.get('cookie');
+        if (!cookieHeader) return null;
+        for (const part of cookieHeader.split(';')) {
+          const eq = part.indexOf('=');
+          if (eq === -1) continue;
+          if (part.slice(0, eq).trim() === 'ark_consumer_session') {
+            return part.slice(eq + 1).trim() || null;
+          }
+        }
+        return null;
+      })()
+    : null;
+  const token = bearerToken ?? cookieToken;
   if (!token) {
     return jsonNoStoreResponse({ error: 'UNAUTHORIZED_MISSING_TOKEN' }, 401);
   }
@@ -874,6 +1103,10 @@ export async function handleSharedChurchManagementRequest(
   } catch (err) {
     const code = err instanceof Error ? err.message : 'UNAUTHORIZED_INVALID_TOKEN';
     return jsonNoStoreResponse({ error: code }, 401);
+  }
+
+  if (!bearerToken && cookieToken && claims.capability !== 'web_consumer') {
+    return jsonNoStoreResponse({ error: 'FORBIDDEN_COOKIE_REQUIRES_WEB_CONSUMER' }, 403);
   }
 
   const capCheck = assertRouteCapability(claims, 'church_management', config.jwtConfig);

@@ -1,8 +1,8 @@
 # Plano de Implementação em Blocos Verificáveis e Critérios de Aceite — Etapa 2B
 
-**Status de Execução (Ambiente Isolado):** **Blocos `B1`, `B2`, `B3` e `B4` concluídos exclusivamente no ambiente isolado de desenvolvimento** (`B3` consolidado até `3e9f579`; **`B4` consolidado após correções P0 no commit `f8b22df895cc00f33339c4407fad30f02783be86` — ver `11-RELATORIO-ENTREGA-BLOCO-B4.md`**). **Blocos `B5`, `B6` e `B7` NÃO iniciados; `Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
+**Status de Execução (Ambiente Isolado):** **Blocos `B1`, `B2`, `B3`, `B4` e `B5` concluídos exclusivamente no ambiente isolado de desenvolvimento** (`B3` consolidado até `3e9f579`; `B4` consolidado até `f8b22df895cc00f33339c4407fad30f02783be86` — ver `11-RELATORIO-ENTREGA-BLOCO-B4.md`; **`B5` concluído e verificado no ambiente isolado — ver `12-RELATORIO-ENTREGA-BLOCO-B5.md`, aguardando sincronização manual do fundador**). **Blocos `B6` e `B7` NÃO iniciados nesta etapa; `Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
 **Entregáveis Cobertos:** **Entregável 6** (Plano de Implementação em Blocos Pequenos e Verificáveis) e **Entregável 7** (Critérios de Teste e Aceite de Cada Bloco)  
-**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md)
+**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md) · [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md)
 
 ---
 
@@ -88,7 +88,10 @@
 ---
 
 ### Bloco `B5` — Experiência QR Code, Confirmação Expressa e Gerador/Controle de Convites (`SVG` / `PNG`)
-- **Dependências resolvidas:** `DEP-12`, consolidação ponta a ponta de `DEP-03`/`DEP-04`.
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA NO WORKSPACE ISOLADO** *(ver detalhes completos em [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md), aguardando conferência e sincronização manual pelo fundador)*.
+  - Resultados verificados no ambiente isolado: **90/90 testes (`17/17` arquivos em `npm run test:all`, sendo `7/7` em `tests/stage2b/05-qr-invite-e2e-and-security.test.ts`)**, `tsc --noEmit`, `vite build`, e builds Next.js de produção (`next typegen` + `tsc` + `next build`) de `apps/web-public` e `apps/admin-web` aprovados.
+  - Ressalvas preservadas: `Stage2Db` permanece em `PGlite` isolado, runtime `deno` indisponível no container isolado (`DENO_NOT_FOUND`), ausência de lockfile para `npm audit` (`ENOLOCK`) e ausência de validação externa (Supabase Cloud, GoTrue/OAuth/SMTP reais, E2E externo e GitHub Actions).
+- **Dependências resolvidas no ambiente isolado:** `DEP-12`, consolidação ponta a ponta de `DEP-03`/`DEP-04`.
 - **Escopo de implementação:**
   - Instalar `qrcode` (+ `@types/qrcode`) em `package.json` (única dependência nova necessária);
   - Implementar `src/server/stage2b/qrGenerator.ts` (SVG vetorial + PNG `1024×1024 px` determinísticos locais gerados com token CSRNG ≥ 128–192 bits, endereço imutável `https://<dominio>/i/<church_uuid>#c=<invite_code>`, persistindo apenas `invite_code_hash`);

@@ -368,9 +368,9 @@ describe('Etapa 2B — Bloco B3: Fundação apps/web-public, SSR Público, SEO, 
     const files = collectFilesRecursive(webPublicRoot);
     const relativeFiles = files.map((f) => path.relative(webPublicRoot, f).replace(/\\/g, '/'));
 
-    // Strictly forbidden outside authorized B3/B4 scope (no B5 invites/QR, B6 dashboard, or B7 PWA files):
+    // Strictly forbidden before B6/B7 implementation (PWA service worker, manifest, offline page, and member account hub):
     expect(relativeFiles.some((f) => /(^|\/)(sw\.js|manifest\.ts|offline\.html)$/.test(f))).toBe(false);
-    expect(relativeFiles.some((f) => /(minha-conta|\/i\/\[|\/convite\/\[|\/igreja\/\[)/.test(f))).toBe(false);
+    expect(relativeFiles.some((f) => /minha-conta/.test(f))).toBe(false);
 
     for (const file of files) {
       if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;

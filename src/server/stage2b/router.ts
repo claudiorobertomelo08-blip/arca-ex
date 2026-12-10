@@ -200,6 +200,73 @@ function classifyRestrictedSurface(pathname: string): RouteSecurityClass | null 
   return null;
 }
 
+async function resolveOptionalConsumerSessionClaims(
+  req: Request,
+  config: Stage2RuntimeConfig,
+  nowMs: number,
+): Promise<
+  | { ok: true; claims: VerifiedSessionClaims | null }
+  | { ok: false; status: 401 | 403; error: string }
+> {
+  const bearer = extractBearerToken(req);
+  const cookieToken = !bearer
+    ? readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME)
+    : null;
+  const token = bearer ?? cookieToken;
+  if (!token) {
+    return { ok: true, claims: null };
+  }
+
+  let claims: VerifiedSessionClaims;
+  try {
+    claims = await verifyHs256Jwt(token, config.jwtSecret, {
+      nowSeconds: Math.floor(nowMs / 1000),
+      jwtConfig: config.jwtConfig,
+    });
+  } catch (err) {
+    if (!bearer && cookieToken) {
+      // Stale/expired browser cookie should degrade gracefully when resolving anonymous view
+      return { ok: true, claims: null };
+    }
+    const code = err instanceof Error ? err.message : 'UNAUTHORIZED_INVALID_TOKEN';
+    return { ok: false, status: 401, error: code };
+  }
+
+  if (!bearer && cookieToken && claims.capability !== 'web_consumer') {
+    return { ok: false, status: 403, error: 'FORBIDDEN_CAPABILITY' };
+  }
+
+  const capCheck = assertRouteCapability(claims, 'mobile_or_web_consumer', config.jwtConfig);
+  if (!capCheck.allowed) {
+    return { ok: false, status: 403, error: capCheck.error };
+  }
+
+  return { ok: true, claims };
+}
+
+function mapManualMembershipPgError(err: unknown): { status: number; error: string } {
+  const safeMsg = redactInviteSecrets(err instanceof Error ? err.message : String(err));
+  if (safeMsg.includes('ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED')) {
+    return { status: 403, error: 'ACCOUNT_NOT_ACTIVE_OR_UNVERIFIED' };
+  }
+  if (safeMsg.includes('MEMBERSHIP_BLOCKED')) {
+    return { status: 403, error: 'MEMBERSHIP_BLOCKED' };
+  }
+  if (safeMsg.includes('MEMBERSHIP_ALREADY_ACTIVE')) {
+    return { status: 409, error: 'MEMBERSHIP_ALREADY_ACTIVE' };
+  }
+  if (safeMsg.includes('MEMBERSHIP_ALREADY_PENDING')) {
+    return { status: 409, error: 'MEMBERSHIP_ALREADY_PENDING' };
+  }
+  if (safeMsg.includes('CHURCH_NOT_ACCEPTING_MEMBERSHIPS')) {
+    return { status: 409, error: 'CHURCH_NOT_ACCEPTING_MEMBERSHIPS' };
+  }
+  if (safeMsg.includes('CHURCH_UNAVAILABLE_FOR_MEMBERSHIP')) {
+    return { status: 404, error: 'CHURCH_UNAVAILABLE_FOR_MEMBERSHIP' };
+  }
+  return { status: 500, error: 'INTERNAL_SERVER_ERROR' };
+}
+
 export async function handleStage2bRequest(
   req: Request,
   ctx: Stage2bRouterContext,
@@ -288,6 +355,90 @@ export async function handleStage2bRequest(
     return jsonNoStoreResponse({ error: 'ADMIN_SURFACE_ISOLATED_FROM_WEB_PUBLIC' }, 404);
   }
 
+  // 3B. Manual Membership Request (Fluxo 6B — ADR-002 Rev.1 §4: /api/churches/:churchId/request-membership)
+  const manualRequestMatch = /^\/api\/churches\/([^/]+)\/request-membership$/.exec(pathname);
+  if (manualRequestMatch) {
+    if (method !== 'POST') {
+      return jsonNoStoreResponse(
+        { error: 'METHOD_NOT_ALLOWED' },
+        405,
+        { Allow: 'POST', 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    const churchId = manualRequestMatch[1];
+    if (!UUID_REGEX.test(churchId)) {
+      return jsonNoStoreResponse({ error: 'INVALID_CHURCH_ID' }, 400, {}, true);
+    }
+
+    const bearer = extractBearerToken(req);
+    const cookieToken = !bearer
+      ? readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME)
+      : null;
+    const token = bearer ?? cookieToken;
+    if (!token) {
+      return jsonNoStoreResponse({ error: 'UNAUTHORIZED_MISSING_TOKEN' }, 401, {}, true);
+    }
+
+    let claims: VerifiedSessionClaims;
+    try {
+      claims = await verifyHs256Jwt(token, config.jwtSecret, {
+        nowSeconds: Math.floor(nowMs / 1000),
+        jwtConfig: config.jwtConfig,
+      });
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'UNAUTHORIZED_INVALID_TOKEN';
+      return jsonNoStoreResponse({ error: code }, 401, {}, true);
+    }
+
+    if (!bearer && cookieToken && claims.capability !== 'web_consumer') {
+      return jsonNoStoreResponse({ error: 'FORBIDDEN_CAPABILITY' }, 403, {}, true);
+    }
+
+    const capCheck = assertRouteCapability(claims, 'mobile_or_web_consumer', config.jwtConfig);
+    if (!capCheck.allowed) {
+      return jsonNoStoreResponse({ error: capCheck.error, code: 403 }, 403, {}, true);
+    }
+
+    const rl = ctx.rateLimiter.check(
+      'membership_request',
+      `mem_req:${getClientKey(req, claims.sub)}`,
+      nowMs,
+    );
+    if (!rl.allowed) {
+      return rateLimit429Response(rl, { 'Referrer-Policy': 'no-referrer' });
+    }
+
+    try {
+      const rows = await ctx.db.asAuthenticatedRls(claims, (q) =>
+        q<{ id: string }>(`SELECT public.request_church_membership($1::uuid)::text AS id`, [
+          churchId,
+        ]),
+      );
+      return jsonNoStoreResponse(
+        {
+          ok: true,
+          membershipId: rows[0]?.id,
+          churchId,
+          status: 'pending',
+          source: 'manual_request',
+        },
+        201,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    } catch (err) {
+      const mapped = mapManualMembershipPgError(err);
+      return jsonNoStoreResponse(
+        { error: mapped.error },
+        mapped.status,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+  }
+
   // 4. Shared Institutional Church Management (/api/churches/:churchId/*)
   if (pathname.startsWith('/api/churches/')) {
     return handleSharedChurchManagementRequest(req, {
@@ -357,23 +508,16 @@ export async function handleStage2bRequest(
       );
     }
 
-    let claims: VerifiedSessionClaims | null = null;
-    const bearer = extractBearerToken(req);
-    if (bearer) {
-      try {
-        claims = await verifyHs256Jwt(bearer, config.jwtSecret, {
-          nowSeconds: Math.floor(nowMs / 1000),
-          jwtConfig: config.jwtConfig,
-        });
-      } catch (err) {
-        const code = err instanceof Error ? err.message : 'UNAUTHORIZED_INVALID_TOKEN';
-        return jsonNoStoreResponse({ error: code }, 401, {}, true);
-      }
-      const capCheck = assertRouteCapability(claims, 'mobile_or_web_consumer', config.jwtConfig);
-      if (!capCheck.allowed) {
-        return jsonNoStoreResponse({ error: capCheck.error, code: 403 }, 403, {}, true);
-      }
+    const sessionResolution = await resolveOptionalConsumerSessionClaims(req, config, nowMs);
+    if (!sessionResolution.ok) {
+      return jsonNoStoreResponse(
+        { error: sessionResolution.error, ...(sessionResolution.status === 403 ? { code: 403 } : {}) },
+        sessionResolution.status,
+        {},
+        true,
+      );
     }
+    const claims = sessionResolution.claims;
 
     const rawChurchId = typeof body.churchId === 'string' ? body.churchId.trim() : '';
 
@@ -503,7 +647,11 @@ export async function handleStage2bRequest(
       return jsonNoStoreResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, {}, true);
     }
 
-    const token = extractBearerToken(req);
+    const bearer = extractBearerToken(req);
+    const cookieSession = !bearer
+      ? readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME)
+      : null;
+    const token = bearer ?? cookieSession;
     if (!token) {
       return jsonNoStoreResponse(
         { error: 'UNAUTHORIZED_MISSING_TOKEN' },
@@ -524,6 +672,15 @@ export async function handleStage2bRequest(
       return jsonNoStoreResponse(
         { error: code },
         401,
+        { 'Set-Cookie': clearInviteCookieHeader(req, url) },
+        true,
+      );
+    }
+
+    if (!bearer && cookieSession && claims.capability !== 'web_consumer') {
+      return jsonNoStoreResponse(
+        { error: 'FORBIDDEN_CAPABILITY', code: 403 },
+        403,
         { 'Set-Cookie': clearInviteCookieHeader(req, url) },
         true,
       );
@@ -716,6 +873,215 @@ export async function handleStage2bRequest(
         true,
       );
     }
+  }
+
+  // 6B. Safe Invite Session State Inspection (/api/invites/session-state?churchId=<uuid>)
+  // Allows /i/[churchId] post-auth return (? or clean URL) to read church + sealed invite
+  // readiness without consuming the single-use confirmation nonce or exposing raw codes.
+  if (pathname === '/api/invites/session-state') {
+    if (method !== 'GET') {
+      return jsonNoStoreResponse(
+        { error: 'METHOD_NOT_ALLOWED' },
+        405,
+        { Allow: 'GET', 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    if (hasRawInviteCodeQueryParam(url) || url.searchParams.has('code')) {
+      return jsonNoStoreResponse(
+        { error: 'FORBIDDEN_RAW_CODE_IN_QUERY_STRING' },
+        400,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    const churchId = (url.searchParams.get('churchId') ?? '').trim();
+    if (!UUID_REGEX.test(churchId)) {
+      return jsonNoStoreResponse(
+        { error: 'INVALID_CHURCH_ID' },
+        400,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    const sessionRes = await resolveOptionalConsumerSessionClaims(req, config, nowMs);
+    if (!sessionRes.ok) {
+      return jsonNoStoreResponse(
+        { error: sessionRes.error },
+        sessionRes.status,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    let claims = sessionRes.claims;
+    if (claims) {
+      const accountRows = await ctx.db.asService((q) =>
+        q<{ active: boolean }>(
+          `SELECT (status = 'active' AND deleted_at IS NULL AND email_verified_at IS NOT NULL) AS active
+           FROM public.accounts WHERE id = $1`,
+          [claims!.sub],
+        ),
+      );
+      if (accountRows[0]?.active !== true) {
+        claims = null;
+      }
+    }
+
+    const cookieToken = readCookieValue(req.headers.get('cookie'), ARK_INVITE_COOKIE_NAME);
+    if (cookieToken) {
+      try {
+        const secrets = getInviteServerSecrets(ctx.inviteSecretsOverride);
+        const unsealed = await verifyAndUnsealInviteStateEnvelope(
+          cookieToken,
+          secrets.authStateSecret,
+          {
+            nowMs,
+            expectedChurchId: churchId,
+            expectedSub: claims?.sub ?? null,
+          },
+        );
+        if (
+          unsealed.serverProof &&
+          /^[0-9a-f]{64}$/i.test(unsealed.serverProof) &&
+          !nonceStore.isConsumed(unsealed.nonce, nowMs)
+        ) {
+          const resolveResult = claims
+            ? await ctx.db.asAuthenticatedRls(claims, (q) =>
+                q<{
+                  res: {
+                    state: string;
+                    church: Record<string, unknown> | null;
+                    membershipStatus: string | null;
+                  };
+                }>(`SELECT public.resolve_public_church_invite($1::uuid, $2::text) AS res`, [
+                  churchId,
+                  unsealed.serverProof,
+                ]),
+              )
+            : await ctx.db.asAnon((q) =>
+                q<{
+                  res: {
+                    state: string;
+                    church: Record<string, unknown> | null;
+                    membershipStatus: string | null;
+                  };
+                }>(`SELECT public.resolve_public_church_invite($1::uuid, $2::text) AS res`, [
+                  churchId,
+                  unsealed.serverProof,
+                ]),
+              );
+          const resolved = resolveResult[0]?.res ?? {
+            state: 'not_found',
+            church: null,
+            membershipStatus: null,
+          };
+          return jsonNoStoreResponse(
+            {
+              authenticated: Boolean(claims),
+              stateEnvelopeSealed: resolved.state === 'ok_valid',
+              state: resolved.state,
+              church: resolved.church,
+              membershipStatus: resolved.membershipStatus,
+            },
+            200,
+            { 'X-Robots-Tag': 'noindex, nofollow' },
+            true,
+          );
+        }
+      } catch {
+        // Fall through to safe public summary when sealed cookie is absent/expired/invalid
+      }
+    }
+
+    const churchRows = await ctx.db.asService((q) =>
+      q<{
+        id: string;
+        slug: string;
+        name: string;
+        denomination: string | null;
+        logo_url: string | null;
+        city: string | null;
+        state_uf: string | null;
+        accepting_memberships: boolean;
+        verification_status: string;
+      }>(
+        `SELECT id::text, slug, name, denomination, logo_url, city, state_uf,
+                accepting_memberships, verification_status::text
+         FROM public.churches
+         WHERE id = $1::uuid
+           AND deleted_at IS NULL
+           AND verification_status <> 'rejected'
+         LIMIT 1`,
+        [churchId],
+      ),
+    );
+    const churchRow = churchRows[0];
+    if (!churchRow) {
+      return jsonNoStoreResponse(
+        {
+          authenticated: Boolean(claims),
+          stateEnvelopeSealed: false,
+          state: 'not_found',
+          church: null,
+          membershipStatus: null,
+        },
+        200,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    let membershipStatus: string | null = null;
+    if (claims) {
+      const memRows = await ctx.db.asService((q) =>
+        q<{ status: string }>(
+          `SELECT status::text
+           FROM public.church_memberships
+           WHERE account_id = $1::uuid
+             AND church_id = $2::uuid
+             AND deleted_at IS NULL
+           ORDER BY CASE WHEN status IN ('active', 'blocked', 'pending') THEN 0 ELSE 1 END,
+                    updated_at DESC, created_at DESC
+           LIMIT 1`,
+          [claims!.sub, churchId],
+        ),
+      );
+      membershipStatus = memRows[0]?.status ?? 'none';
+    }
+
+    const fallbackState =
+      churchRow.verification_status !== 'verified'
+        ? 'church_not_verified'
+        : !churchRow.accepting_memberships
+          ? 'not_accepting_memberships'
+          : 'not_found';
+
+    return jsonNoStoreResponse(
+      {
+        authenticated: Boolean(claims),
+        stateEnvelopeSealed: false,
+        state: fallbackState,
+        church: {
+          id: churchRow.id,
+          slug: churchRow.slug,
+          name: churchRow.name,
+          denomination: churchRow.denomination,
+          logoUrl: churchRow.logo_url,
+          city: churchRow.city,
+          stateUf: churchRow.state_uf,
+          acceptingMemberships: churchRow.accepting_memberships,
+          verificationStatus: churchRow.verification_status,
+        },
+        membershipStatus,
+      },
+      200,
+      { 'X-Robots-Tag': 'noindex, nofollow' },
+      true,
+    );
   }
 
   // 7. Bloco B4 Consumer Auth & Origin Context Endpoints (/api/auth/consumer/*)

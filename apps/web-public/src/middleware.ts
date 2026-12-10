@@ -49,6 +49,7 @@ const NO_REFERRER_PREFIXES = [
   '/i/',
   '/convite/',
   '/api/invites',
+  '/igreja/',
   '/entrar',
   '/cadastro',
   '/recuperar-acesso',

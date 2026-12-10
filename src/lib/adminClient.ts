@@ -24,6 +24,22 @@ import type {
   SovereignChurchItem,
   SovereignOperationalCounters,
 } from '../types/stage2';
+import type { ChurchInviteSummary } from '../types/stage2b';
+
+export interface InviteQrAssetsPayload {
+  joinUrl: string;
+  svg: string;
+  pngDataUrl: string;
+  svgFilename: string;
+  pngFilename: string;
+}
+
+export interface ManageInviteResponse {
+  invite: Record<string, unknown>;
+  churchSlug?: string;
+  joinPath?: string;
+  qrAssets?: InviteQrAssetsPayload;
+}
 
 export class AdminApiError extends Error {
   status: number;
@@ -258,6 +274,59 @@ export const adminClient = {
       `/api/admin/churches/${churchId}/prayers/${prayerId}/respond`,
       { method: 'POST', token, body: { response_text } },
     ),
+
+  // Institutional QR & Invites (Bloco B5)
+  getChurchInvites: (token: string, churchId: string) =>
+    apiRequest<{ invites: ChurchInviteSummary[] }>(
+      `/api/admin/churches/${churchId}/invites`,
+      { token },
+    ),
+
+  manageChurchInvite: (
+    token: string,
+    churchId: string,
+    action: 'activate' | 'pause' | 'resume' | 'rotate' | 'revoke',
+    payload: { confirmManager?: boolean; publicOrigin?: string } = {},
+  ) =>
+    apiRequest<ManageInviteResponse>(`/api/admin/churches/${churchId}/invites/${action}`, {
+      method: 'POST',
+      token,
+      body: payload,
+    }),
+
+  downloadChurchQrBlob: async (
+    token: string,
+    churchId: string,
+    joinPath: string,
+    format: 'svg' | 'png',
+    publicOrigin?: string,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch(`/api/admin/churches/${churchId}/invites/qr`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({ joinPath, format, publicOrigin }),
+    });
+
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      const code = typeof payload?.error === 'string' ? payload.error : `HTTP_${res.status}`;
+      const message =
+        typeof payload?.message === 'string'
+          ? payload.message
+          : `Falha ao baixar QR Code (${code})`;
+      throw new AdminApiError(res.status, code, message, res.headers.get('Retry-After'));
+    }
+
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = /filename="([^"]+)"/.exec(disposition);
+    const filename = match?.[1] ?? `church-qr.${format}`;
+    const blob = await res.blob();
+    return { blob, filename };
+  },
 
   // Sovereign Admin Panel (web_admin + aal2)
   getSovereignCounters: (token: string) =>

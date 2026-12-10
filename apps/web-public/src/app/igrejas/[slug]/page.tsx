@@ -7,6 +7,7 @@ import {
   buildChurchMetadata,
   serializeJsonLdSafe,
 } from '../../../lib/seo.ts';
+import { ChurchManualMembershipButton } from '../../../components/church/ChurchManualMembershipButton.tsx';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,6 +123,7 @@ export default async function ChurchPublicPage({ params }: ChurchPageProps) {
             <img
               src={coverUrl}
               alt={`Imagem institucional de ${church.name}`}
+              referrerPolicy="no-referrer"
               className="h-56 w-full object-cover sm:h-72"
             />
           </div>
@@ -133,6 +135,7 @@ export default async function ChurchPublicPage({ params }: ChurchPageProps) {
               <img
                 src={logoUrl}
                 alt={`Emblema de ${church.name}`}
+                referrerPolicy="no-referrer"
                 className="h-16 w-16 shrink-0 border border-[#E5E0D5] bg-white object-cover"
               />
             )}
@@ -161,12 +164,20 @@ export default async function ChurchPublicPage({ params }: ChurchPageProps) {
                 ? 'Recebendo solicitações de membresia'
                 : 'Solicitações temporariamente fechadas'}
             </p>
-            <Link
-              href={`/entrar?origin=${encodeURIComponent(`/igrejas/${church.slug}`)}`}
-              className="inline-block pt-1 font-medium text-[#1E3A8A] hover:underline"
-            >
-              Entrar na sua conta →
-            </Link>
+            {church.acceptingMemberships ? (
+              <ChurchManualMembershipButton
+                churchId={church.id}
+                churchSlug={church.slug}
+                acceptingMemberships={church.acceptingMemberships}
+              />
+            ) : (
+              <Link
+                href={`/entrar?origin=${encodeURIComponent(`/igrejas/${church.slug}`)}`}
+                className="inline-block pt-1 font-medium text-[#1E3A8A] hover:underline"
+              >
+                Entrar na sua conta →
+              </Link>
+            )}
           </div>
         </div>
 

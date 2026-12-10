@@ -16,6 +16,7 @@ import {
   sanitizeAuditMetadata,
   signHs256Jwt,
   verifyHs256Jwt,
+  type InviteServerSecrets,
   type RouteSecurityClass,
   type VerifiedSessionClaims,
 } from '../../../supabase/functions/_shared/security.ts';
@@ -58,6 +59,7 @@ export interface Stage2RouterContext {
   rateLimiter: SlidingWindowRateLimiter;
   config?: Stage2RuntimeConfig;
   nowMs?: number;
+  inviteSecretsOverride?: Partial<InviteServerSecrets>;
 }
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -578,7 +580,8 @@ export async function handleStage2AdminRequest(
       db: ctx.db,
       rateLimiter: ctx.rateLimiter,
       nowMs,
-      allowInviteManagement: false,
+      allowInviteManagement: true,
+      inviteSecretsOverride: ctx.inviteSecretsOverride,
       revokeReason: 'revoked_via_admin_panel',
     });
   }

@@ -149,6 +149,22 @@ export const RATE_LIMIT_POLICIES: Record<string, RateLimitPolicy> = {
     maxRequests: 20,
     description: 'Stage 2B Bloco B2 invite lifecycle management (activate/pause/resume/rotate/revoke)',
   },
+  qr_asset_download: {
+    id: 'qr_asset_download',
+    phase: '2B_stage2_spec',
+    activeInStage1: false,
+    windowMs: 60_000,
+    maxRequests: 60,
+    description: 'Stage 2B Bloco B5 QR Code SVG/PNG local generation & download rate limit (60 req/min)',
+  },
+  membership_request: {
+    id: 'membership_request',
+    phase: '2B_stage2_spec',
+    activeInStage1: false,
+    windowMs: 60_000,
+    maxRequests: 20,
+    description: 'Stage 2B Bloco B5 manual church membership request anti-abuse throttling',
+  },
   edge_app_mutations: {
     id: 'edge_app_mutations',
     phase: '2C_stage3_spec',
