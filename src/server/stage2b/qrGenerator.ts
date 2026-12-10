@@ -46,75 +46,162 @@ export function sanitizeQrFilename(slug: string | null | undefined, format: QrEx
 }
 
 export const TEMPORARY_CANONICAL_QR_ORIGIN = 'https://arkaex.com.br';
+const APPROVED_CANONICAL_QR_HOSTS = new Set(['arkaex.com.br']);
 
-function normalizeOriginCandidate(rawOrigin: string): { origin: string; host: string; hostname: string } | null {
-  try {
-    const parsed = new URL(rawOrigin.trim());
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return null;
-    }
-    if (parsed.username || parsed.password) {
-      return null;
-    }
-    if (parsed.hostname.toLowerCase().startsWith('admin.')) {
-      parsed.hostname = parsed.hostname.slice('admin.'.length);
-    }
-    return {
-      origin: `${parsed.protocol}//${parsed.host}`,
-      host: parsed.host.toLowerCase(),
-      hostname: parsed.hostname.toLowerCase(),
-    };
-  } catch {
-    return null;
-  }
+interface ParsedApprovedQrOrigin {
+  origin: string;
+  host: string;
+  hostname: string;
 }
 
+function parseStrictApprovedQrOrigin(
+  rawOrigin: string,
+): { ok: true; value: ParsedApprovedQrOrigin } | { ok: false; reason: string } {
+  if (typeof rawOrigin !== 'string') {
+    return { ok: false, reason: 'INVALID_ORIGIN_TYPE' };
+  }
+  const trimmed = rawOrigin.trim();
+  if (!trimmed || /[\s\\<>"'`\u0000-\u001f]/.test(trimmed)) {
+    return { ok: false, reason: 'HOST_OR_CONTROL_CHAR_MANIPULATION' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, reason: 'MALFORMED_ORIGIN_URL' };
+  }
+
+  if (parsed.protocol === 'http:') {
+    return { ok: false, reason: 'HTTP_DOWNGRADE_FORBIDDEN' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, reason: 'HTTPS_REQUIRED' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'USERINFO_HOST_SPOOFING_FORBIDDEN' };
+  }
+  if (parsed.port !== '') {
+    return { ok: false, reason: 'EXPLICIT_PORT_MANIPULATION_FORBIDDEN' };
+  }
+
+  let hostname = parsed.hostname.toLowerCase();
+  if (hostname.endsWith('.')) {
+    return { ok: false, reason: 'TRAILING_DOT_HOST_MANIPULATION' };
+  }
+  if (hostname.startsWith('admin.')) {
+    hostname = hostname.slice('admin.'.length);
+  }
+
+  if (!APPROVED_CANONICAL_QR_HOSTS.has(hostname)) {
+    return { ok: false, reason: 'UNAPPROVED_EXTERNAL_ORIGIN' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      origin: `https://${hostname}`,
+      host: hostname,
+      hostname,
+    },
+  };
+}
+
+/**
+ * Returns the canonical public QR origin.
+ * Unvalidated environment variables (HTTP, external domains, ports, malformed values)
+ * NEVER silently replace the founder-approved canonical origin (`https://arkaex.com.br`).
+ */
 export function getConfiguredCanonicalQrOrigin(): string {
-  const envOrigin =
-    process.env.ARKA_PUBLIC_ORIGIN?.trim() ||
-    process.env.NEXT_PUBLIC_SITE_ORIGIN?.trim() ||
-    '';
-  if (envOrigin && envOrigin !== 'MY_APP_URL') {
-    const normalized = normalizeOriginCandidate(envOrigin);
-    if (normalized) {
-      return normalized.origin;
+  const envCandidates = [
+    process.env.ARKA_PUBLIC_ORIGIN,
+    process.env.NEXT_PUBLIC_SITE_ORIGIN,
+  ];
+  for (const rawCandidate of envCandidates) {
+    if (!rawCandidate) continue;
+    const trimmed = rawCandidate.trim();
+    if (!trimmed || trimmed === 'MY_APP_URL') continue;
+    const checked = parseStrictApprovedQrOrigin(trimmed);
+    if (checked.ok) {
+      return checked.value.origin;
     }
   }
   return TEMPORARY_CANONICAL_QR_ORIGIN;
 }
 
 /**
- * Validates an explicit client-supplied QR origin against the server-configured
- * canonical public origin (`https://arkaex.com.br` or `ARKA_PUBLIC_ORIGIN`).
- * Blocks open-redirect / QR phishing origin manipulation.
+ * Validates an explicit client/header-supplied QR origin or host against strict HTTPS
+ * and the approved canonical origin (`https://arkaex.com.br`).
+ * Rejects HTTP downgrades, external origins, port/userinfo injection, and host spoofing.
  */
 export function assertTrustedPublicOriginCandidateForQr(rawOrigin: unknown): string {
   if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) {
-    throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+    throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: EMPTY_ORIGIN');
   }
-  const normalizedCandidate = normalizeOriginCandidate(rawOrigin);
-  if (!normalizedCandidate) {
-    throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+  const checked = parseStrictApprovedQrOrigin(rawOrigin);
+  if (!checked.ok) {
+    throw new Error(`FORBIDDEN_QR_ORIGIN_MANIPULATION: ${checked.reason}`);
   }
-
-  const canonical = normalizeOriginCandidate(getConfiguredCanonicalQrOrigin())!;
-  if (normalizedCandidate.host === canonical.host) {
-    return normalizedCandidate.origin;
-  }
-
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    (normalizedCandidate.hostname === 'localhost' || normalizedCandidate.hostname === '127.0.0.1')
-  ) {
-    return normalizedCandidate.origin;
-  }
-
-  throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+  return checked.value.origin;
 }
 
 /**
- * Normalizes a public canonical origin and ensures admin hosts and untrusted
- * third-party origins are NEVER encoded in institutional QR links.
+ * Validates a raw HTTP Host / X-Forwarded-Host header against host manipulation on QR routes.
+ * Local loopback (`localhost` / `127.0.0.1`) is only tolerated when `allowLocalLoopback`
+ * is enabled (non-production local harness without `X-Forwarded-Host` spoofing).
+ */
+export function assertTrustedQrRequestHeaders(headers: Headers): void {
+  const xfh = headers.get('x-forwarded-host');
+  const host = headers.get('host');
+  const xfp = headers.get('x-forwarded-proto');
+
+  if (xfh !== null) {
+    const trimmedXfh = xfh.trim().toLowerCase();
+    if (!trimmedXfh || trimmedXfh.includes(',') || /[\s\\@:/]/.test(trimmedXfh)) {
+      throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: X_FORWARDED_HOST_INVALID');
+    }
+    const normalizedXfh = trimmedXfh.startsWith('admin.')
+      ? trimmedXfh.slice('admin.'.length)
+      : trimmedXfh;
+    if (!APPROVED_CANONICAL_QR_HOSTS.has(normalizedXfh)) {
+      throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: X_FORWARDED_HOST_UNAPPROVED');
+    }
+  }
+
+  if (host !== null) {
+    const trimmedHost = host.trim().toLowerCase();
+    const isLocalTestHost =
+      process.env.NODE_ENV !== 'production' &&
+      xfh === null &&
+      /^(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(trimmedHost);
+
+    if (!isLocalTestHost) {
+      if (!trimmedHost || trimmedHost.includes(',') || /[\s\\@:/]/.test(trimmedHost)) {
+        throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: HOST_HEADER_INVALID');
+      }
+      const normalizedHost = trimmedHost.startsWith('admin.')
+        ? trimmedHost.slice('admin.'.length)
+        : trimmedHost;
+      if (!APPROVED_CANONICAL_QR_HOSTS.has(normalizedHost)) {
+        throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: HOST_HEADER_UNAPPROVED');
+      }
+    }
+  }
+
+  if (xfp !== null) {
+    const proto = xfp.split(',')[0]?.trim().toLowerCase();
+    if (proto === 'http') {
+      throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: HTTP_DOWNGRADE_PROTO');
+    }
+    if (proto && proto !== 'https') {
+      throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION: INVALID_FORWARDED_PROTO');
+    }
+  }
+}
+
+/**
+ * Normalizes a public canonical origin and ensures admin hosts, HTTP downgrades,
+ * host manipulations, and untrusted origins are NEVER encoded in institutional QR links.
  */
 export function resolveCanonicalPublicOriginForQr(rawOrigin?: string | null): string {
   const canonicalOrigin = getConfiguredCanonicalQrOrigin();
@@ -122,24 +209,11 @@ export function resolveCanonicalPublicOriginForQr(rawOrigin?: string | null): st
     return canonicalOrigin;
   }
 
-  const normalizedCandidate = normalizeOriginCandidate(rawOrigin);
-  if (!normalizedCandidate) {
+  const checked = parseStrictApprovedQrOrigin(rawOrigin);
+  if (!checked.ok) {
     return canonicalOrigin;
   }
-
-  const canonical = normalizeOriginCandidate(canonicalOrigin)!;
-  if (normalizedCandidate.host === canonical.host) {
-    return normalizedCandidate.origin;
-  }
-
-  if (
-    process.env.NODE_ENV !== 'production' &&
-    (normalizedCandidate.hostname === 'localhost' || normalizedCandidate.hostname === '127.0.0.1')
-  ) {
-    return normalizedCandidate.origin;
-  }
-
-  return canonicalOrigin;
+  return checked.value.origin;
 }
 
 export function buildChurchInviteJoinPath(churchId: string, rawCode: string): string {

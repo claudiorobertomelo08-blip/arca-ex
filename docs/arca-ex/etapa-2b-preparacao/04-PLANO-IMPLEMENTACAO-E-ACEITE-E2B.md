@@ -1,8 +1,8 @@
 # Plano de Implementação em Blocos Verificáveis e Critérios de Aceite — Etapa 2B
 
-**Status de Execução (Ambiente Isolado):** **Blocos `B1`..`B5` sincronizados no GitHub (`B5` consolidado no commit `8e296689157dc760f8015f10ae6b369b9a5f67a1`) e Bloco `B6` + endurecimento de origem QR concluídos exclusivamente no ambiente isolado de desenvolvimento** (*ver [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md), aguardando sincronização manual do fundador*). **Bloco `B7` ainda NÃO iniciado nesta rodada; `Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
+**Status de Execução (Ambiente Isolado):** **Blocos `B1`..`B7` CONCLUÍDOS no ambiente isolado de desenvolvimento** (`B4` auditado em `f8b22df`, `B5` consolidado em `8e29668`, `B6` base sincronizado em `0068b61`; revisão pontual do `B6` + `B7` aguardando sincronização manual do fundador no GitHub — *ver [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md) e [`../entrega-etapa-2b/`](../entrega-etapa-2b/00-RESUMO-EXECUTIVO-ENTREGA-ETAPA-2B.md)*). **`Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
 **Entregáveis Cobertos:** **Entregável 6** (Plano de Implementação em Blocos Pequenos e Verificáveis) e **Entregável 7** (Critérios de Teste e Aceite de Cada Bloco)  
-**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md) · [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md) · [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md)
+**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md) · [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md) · [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md) · [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md)
 
 ---
 
@@ -108,9 +108,9 @@
 ---
 
 ### Bloco `B6` — Paridade PWA/Expo de Consumo + Gestão da Própria Igreja e Service Worker Zero-Vazamento
-- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA NO WORKSPACE ISOLADO** *(ver [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md), aguardando conferência e sincronização manual pelo fundador)*.
-  - Resultados verificados no ambiente isolado: **94/94 testes (`18/18` arquivos em `npm run test:all`, incluindo `tests/stage2b/06-pwa-cache-isolation-and-church-mgmt.test.ts`), `tsc --noEmit`, `vite build` e builds Next.js (`apps/web-public` e `apps/admin-web`) aprovados**.
-- **Dependências resolvidas no ambiente isolado:** `DEP-07`, integração completa de `DEP-01` e `DEP-13`, além de decisão temporária de domínio QR `https://arkaex.com.br` com bloqueio `403 FORBIDDEN_QR_ORIGIN_MANIPULATION`.
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA SINCRONIZADA NO COMMIT `0068b61db454c2a692a16a3b8d9ff6709e062e2e` (`0068b61`) + REVISÃO PONTUAL APLICADA** *(ver [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md), mantendo registradas as ressalvas de validação externa)*.
+  - Resultados verificados no ambiente isolado: **94+/94+ testes (`npm run test:all`, incluindo `tests/stage2b/06-pwa-cache-isolation-and-church-mgmt.test.ts` com simulação real de `install`/`activate`/`fetch`/`ARKA_PURGE_CACHES`), `tsc --noEmit`, `vite build` e builds Next.js (`apps/web-public` e `apps/admin-web`) aprovados**.
+- **Dependências resolvidas no ambiente isolado:** `DEP-07`, integração completa de `DEP-01` e `DEP-13`, além de origem QR estrita `https://arkaex.com.br` (HTTPS obrigatório, bloqueio de downgrade HTTP / substituição env não validada / Host spoofing com `403 FORBIDDEN_QR_ORIGIN_MANIPULATION`) e expurgo exclusivo de caches `arka-ex-*`.
 - **Escopo de implementação:**
   - Implementar `manifest.ts`, ícones oficiais, `offline.html`, `sw.js` estritamente whitelist (static-only / `NetworkOnly` para `/api/*`, auth, convites e gestão) e purge completo no logout;
   - Implementar páginas autenticadas no PWA: `/minha-conta` (seguir/deixar de seguir, troca de contexto `active` em tempo real `ADR-002`, pedidos de oração próprios e da igreja ativa) e `/igreja/[churchId]` (gestão da própria igreja no celular/web via `web_consumer` + `14 elos`, compartilhando `/api/churches/:churchId/*` com paridade para `mobile`, sem qualquer acesso soberano).
@@ -124,10 +124,13 @@
 ---
 
 ### Bloco `B7` — Hardening Final, Verificação Integrada, Regressão Completa e Relatório de Transição Externa
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA NO AMBIENTE ISOLADO (aguardando sincronização manual do fundador para o repositório oficial)** *(ver [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md) e [`../entrega-etapa-2b/`](../entrega-etapa-2b/00-RESUMO-EXECUTIVO-ENTREGA-ETAPA-2B.md))*.
+  - Resultados verificados no ambiente isolado: **99/99 testes (`19/19` arquivos em `npm run test:all`, cobrindo integralmente os 8 critérios obrigatórios em `tests/stage2b/07-b7-final-hardening-and-acceptance.test.ts`), `tsc --noEmit`, `vite build`, e `next typegen` + `tsc` + `next build` para `apps/web-public` e `apps/admin-web` aprovados**.
+  - Ressalvas externas preservadas: binário `deno` ausente (`DENO_NOT_FOUND`), `Stage2Db` em `PGlite` isolado, sem CI externo/GitHub Actions e sem Supabase Cloud/GoTrue/OAuth reais neste container.
 - **Escopo de implementação:**
   - Revisão final de escopo negativo (zero vídeo/Bunny, zero `ADR-004` contagens públicas, zero módulos B/C/E, zero exposição de `admin.<dominio>`);
-  - Compilação (`tsc --noEmit`, `vite build`, `next typegen` para `apps/admin-web` e `apps/web-public`);
-  - Execução completa da suíte `stage1` + `stage2` + `stage2b` + Deno runtime;
+  - Compilação (`tsc --noEmit`, `vite build`, `next typegen` + `next build` para `apps/admin-web` e `apps/web-public`);
+  - Execução completa da suíte `stage1` + `stage2` + `stage2b` (restando CLI Deno para validação externa);
   - Documentação honesta de entrega (`entrega-etapa-2b/`) registrando limitações externas remanescentes (`LIM-01..LIM-06`) e checklist de transição para ambiente hospedado real antes da Etapa 3.
 - **Critério objetivo de aceite final da Etapa 2B (em sandbox isolado):**
   - 100% dos blocos `B1`..`B7` verificados e verdes;

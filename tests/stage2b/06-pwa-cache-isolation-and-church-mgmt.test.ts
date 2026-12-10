@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -26,6 +27,7 @@ import ChurchPwaManagementPage, {
   generateMetadata as generateChurchPwaMetadata,
 } from '../../apps/web-public/src/app/igreja/[churchId]/page.tsx';
 import { middleware as webPublicMiddleware } from '../../apps/web-public/src/middleware.ts';
+import { purgePwaClientSessionCaches } from '../../apps/web-public/src/components/pwa/PwaRuntimeBar.tsx';
 
 function readPngDimensions(pngBuf: Buffer): { width: number; height: number } {
   const magic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -600,5 +602,196 @@ describe('Etapa 2B — Bloco B6: PWA Zero-Leakage, Minha Conta, Contexto ADR-002
     expect(setCookies.some((c) => c.includes('ark_consumer_session=;') && c.includes('Max-Age=0'))).toBe(
       true,
     );
+  });
+
+  it('5. executes real sw.js install, activate, NetworkOnly fetch, ARKA-only cache purge, and client logout cleanup preserving co-origin caches', async () => {
+    const swCode = fs.readFileSync(
+      path.resolve(process.cwd(), 'apps/web-public/public/sw.js'),
+      'utf8',
+    );
+
+    const backingStores = new Map<string, Map<string, unknown>>([
+      ['arka-ex-static-v0', new Map([['/old-asset.js', 'old']])],
+      ['partner-app-cache-v2', new Map([['/partner-data.json', 'keep-me']])],
+      ['workbox-precache-v2', new Map([['/other-app.js', 'keep-me-too']])],
+    ]);
+
+    const mockCaches = {
+      async open(name: string) {
+        let store = backingStores.get(name);
+        if (!store) {
+          store = new Map();
+          backingStores.set(name, store);
+        }
+        return {
+          async addAll(urls: string[]) {
+            for (const u of urls) {
+              store!.set(u, { url: u, status: 200 });
+            }
+          },
+          async put(req: Request | string, resp: unknown) {
+            const key = typeof req === 'string' ? req : new URL(req.url).pathname;
+            store!.set(key, resp);
+          },
+        };
+      },
+      async keys() {
+        return Array.from(backingStores.keys());
+      },
+      async delete(name: string) {
+        return backingStores.delete(name);
+      },
+      async match(req: Request | string) {
+        const key = typeof req === 'string' ? req : new URL(req.url).pathname;
+        for (const [cacheName, store] of backingStores.entries()) {
+          if (cacheName.startsWith('arka-ex-') && store.has(key)) {
+            return store.get(key);
+          }
+        }
+        return undefined;
+      },
+    };
+
+    const listeners: Record<string, Array<(event: any) => void>> = {};
+    let skipWaitingCalled = false;
+    let claimCalled = false;
+    const fetchedUrls: string[] = [];
+
+    const mockSelf: any = {
+      location: { origin: 'https://arkaex.com.br' },
+      addEventListener(type: string, fn: (event: any) => void) {
+        listeners[type] = listeners[type] ?? [];
+        listeners[type].push(fn);
+      },
+      skipWaiting() {
+        skipWaitingCalled = true;
+        return Promise.resolve();
+      },
+      clients: {
+        claim() {
+          claimCalled = true;
+          return Promise.resolve();
+        },
+      },
+    };
+
+    vm.runInNewContext(swCode, {
+      self: mockSelf,
+      caches: mockCaches,
+      URL,
+      Response,
+      fetch: async (req: Request | string) => {
+        fetchedUrls.push(typeof req === 'string' ? req : req.url);
+        return {
+          status: 200,
+          type: 'basic',
+          clone() {
+            return { ok: true };
+          },
+        };
+      },
+    });
+
+    // 1. INSTALL: creates arka-ex-static-v1 & caches static assets only
+    const installPromises: Array<Promise<unknown>> = [];
+    for (const fn of listeners.install ?? []) {
+      fn({ waitUntil: (p: Promise<unknown>) => installPromises.push(p) });
+    }
+    await Promise.all(installPromises);
+    expect(skipWaitingCalled).toBe(true);
+    expect(backingStores.has('arka-ex-static-v1')).toBe(true);
+    expect(backingStores.get('arka-ex-static-v1')?.has('/offline.html')).toBe(true);
+
+    // 2. ACTIVATE: deletes stale arka-ex-static-v0, PRESERVES partner-app-cache-v2 & workbox-precache-v2
+    const activatePromises: Array<Promise<unknown>> = [];
+    for (const fn of listeners.activate ?? []) {
+      fn({ waitUntil: (p: Promise<unknown>) => activatePromises.push(p) });
+    }
+    await Promise.all(activatePromises);
+    expect(claimCalled).toBe(true);
+    expect(backingStores.has('arka-ex-static-v0')).toBe(false);
+    expect(backingStores.has('arka-ex-static-v1')).toBe(true);
+    expect(backingStores.has('partner-app-cache-v2')).toBe(true);
+    expect(backingStores.has('workbox-precache-v2')).toBe(true);
+
+    // 3. FETCH: sensitive / authenticated routes stay NetworkOnly & NEVER enter arka-ex-static-v1
+    for (const sensitiveUrl of [
+      'https://arkaex.com.br/api/consumer/account-hub',
+      'https://arkaex.com.br/minha-conta',
+      'https://arkaex.com.br/igreja/550e8400-e29b-41d4-a716-446655440000',
+      'https://arkaex.com.br/i/550e8400-e29b-41d4-a716-446655440000#c=SecretCode123456',
+      'https://arkaex.com.br/entrar',
+      'https://arkaex.com.br/soberano',
+      'https://arkaex.com.br/igrejas/igreja-esperanca?_rsc=abc',
+    ]) {
+      const fetchPromises: Array<Promise<unknown>> = [];
+      for (const fn of listeners.fetch ?? []) {
+        fn({
+          request: new Request(sensitiveUrl, { method: 'GET' }),
+          respondWith: (p: Promise<unknown>) => fetchPromises.push(p),
+        });
+      }
+      await Promise.all(fetchPromises);
+    }
+    const arkaCachedKeys = Array.from(backingStores.get('arka-ex-static-v1')?.keys() ?? []);
+    expect(arkaCachedKeys).not.toContain('/api/consumer/account-hub');
+    expect(arkaCachedKeys).not.toContain('/minha-conta');
+    expect(arkaCachedKeys).not.toContain('/entrar');
+    expect(arkaCachedKeys).not.toContain('/soberano');
+    expect(arkaCachedKeys).not.toContain('/igrejas/igreja-esperanca');
+    expect(fetchedUrls.length).toBeGreaterThanOrEqual(7);
+
+    // 4. MESSAGE ARKA_PURGE_CACHES: purges ALL arka-ex-* caches while preserving co-origin caches
+    backingStores.set('arka-ex-extra-v2', new Map([['/icons/tmp.png', 'tmp']]));
+    const msgPromises: Array<Promise<unknown>> = [];
+    const portMessages: unknown[] = [];
+    for (const fn of listeners.message ?? []) {
+      fn({
+        data: { type: 'ARKA_PURGE_CACHES' },
+        ports: [{ postMessage: (msg: unknown) => portMessages.push(msg) }],
+        waitUntil: (p: Promise<unknown>) => msgPromises.push(p),
+      });
+    }
+    await Promise.all(msgPromises);
+    expect(backingStores.has('arka-ex-static-v1')).toBe(false);
+    expect(backingStores.has('arka-ex-extra-v2')).toBe(false);
+    expect(backingStores.has('partner-app-cache-v2')).toBe(true);
+    expect(backingStores.has('workbox-precache-v2')).toBe(true);
+    expect(portMessages[0]).toMatchObject({ type: 'ARKA_CACHES_PURGED', deletedCount: 2 });
+
+    // 5. CLIENT LOGOUT HELPER purgePwaClientSessionCaches(): clears only arka-ex-* caches & posts ARKA_PURGE_CACHES
+    backingStores.set('arka-ex-static-v1', new Map([['/offline.html', 'ok']]));
+    const postedSwMsgs: unknown[] = [];
+    const prevWindow = (globalThis as any).window;
+    const prevNav = (globalThis as any).navigator;
+    try {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: { caches: mockCaches },
+      });
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: {
+          serviceWorker: {
+            controller: { postMessage: (m: unknown) => postedSwMsgs.push(m) },
+            async getRegistration() {
+              return { active: { postMessage: (m: unknown) => postedSwMsgs.push(m) } };
+            },
+          },
+        },
+      });
+
+      await purgePwaClientSessionCaches();
+
+      expect(backingStores.has('arka-ex-static-v1')).toBe(false);
+      expect(backingStores.has('partner-app-cache-v2')).toBe(true);
+      expect(backingStores.has('workbox-precache-v2')).toBe(true);
+      expect(postedSwMsgs).toEqual([{ type: 'ARKA_PURGE_CACHES' }]);
+    } finally {
+      if (prevWindow === undefined) delete (globalThis as any).window;
+      else Object.defineProperty(globalThis, 'window', { configurable: true, value: prevWindow });
+      if (prevNav === undefined) delete (globalThis as any).navigator;
+      else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
+    }
   });
 });

@@ -1,18 +1,23 @@
 # ARKA EX — Relatório de Entrega e Verificação Isolada do Bloco B6 (PWA Zero-Vazamento, Hub Minha Conta, Contexto ADR-002 e Gestão da Igreja)
 
-**Status do Bloco B6:** **CONSTRUÇÃO ISOLADA DO BLOCO B6 CONCLUÍDA (com ressalvas de validação externa mantidas)** — *este encerramento da construção isolada NÃO declara o produto pronto para produção nem equivale à aprovação de deploy.*  
+**Status do Bloco B6:** **CONSTRUÇÃO ISOLADA DO BLOCO B6 SINCRONIZADA + REVISÃO PONTUAL CONCLUÍDA (com ressalvas de validação externa mantidas)** — *este encerramento da construção isolada NÃO declara o produto pronto para produção nem equivale à aprovação de deploy.*  
 **Protocolo de Governança:** Gemini constrói, testa e documenta · ChatGPT revisa e orienta · GitHub registra · O fundador decide.  
 **Repositório oficial:** `claudiorobertomelo08-blip/arca-ex`  
-**Base sincronizada anterior:** Commit **`8e296689157dc760f8015f10ae6b369b9a5f67a1`** (`8e29668` — consolidação do Bloco B5).  
-**Rastreabilidade de publicação:** As correções pós-B5 (decisão temporária de origem QR `https://arkaex.com.br` + proteção contra manipulação de origem) e todos os arquivos do **Bloco B6** encontram-se **neste workspace isolado para revisão e sincronização manual pelo fundador** (não há alegação de commit ou push externo).
+**Commit sincronizado do Bloco B6:** **`0068b61db454c2a692a16a3b8d9ff6709e062e2e`** (`0068b61`, sucedendo o Bloco B5 no commit `8e296689157dc760f8015f10ae6b369b9a5f67a1`).  
+**Rastreabilidade de publicação:** A entrega base do Bloco B6 foi sincronizada no repositório oficial pelo commit **`0068b61db454c2a692a16a3b8d9ff6709e062e2e`**. Os ajustes pontuais pós-revisão (exigência estrita de HTTPS e bloqueio de substituição silenciosa de origem/Host em QR + limpeza de cache restrita a prefixo `arka-ex-` no Service Worker) e a sequência para o Bloco B7 compõem a rodada seguinte de consolidação.
 
 ---
 
-## 1. Decisão Aplicada Pós-B5 sobre Origem dos QR Codes
+## 1. Decisão QR Code e Revisão Pontual Pós-Commit `0068b61`
 
-Conforme diretriz expressa do fundador após o commit `8e296689157dc760f8015f10ae6b369b9a5f67a1`:
-- **`src/server/stage2b/qrGenerator.ts`:** mantido temporariamente `TEMPORARY_CANONICAL_QR_ORIGIN = 'https://arkaex.com.br'` como endereço canônico dos QR Codes, removendo prefixo `admin.` quando presente e rejeitando origens externas arbitrárias (`assertTrustedPublicOriginCandidateForQr`).
-- **`src/server/shared/churchManagementHandlers.ts`:** validação explícita de `body.publicOrigin` **antes** da mutação em banco em `/invites/activate`, `/invites/rotate` e `/invites/qr`, retornando **`403 FORBIDDEN_QR_ORIGIN_MANIPULATION`** caso uma origem externa maliciosa seja informada, sem criar nem rotacionar convite no PostgreSQL.
+Conforme diretriz expressa do fundador após `8e296689157dc760f8015f10ae6b369b9a5f67a1` e revisão pontual do commit `0068b61db454c2a692a16a3b8d9ff6709e062e2e`:
+- **`src/server/stage2b/qrGenerator.ts`:**
+  - Preservada **`https://arkaex.com.br`** (`TEMPORARY_CANONICAL_QR_ORIGIN`) como única origem canônica temporária aprovada para QR Codes.
+  - Configurações de ambiente não validadas (`ARKA_PUBLIC_ORIGIN`, `NEXT_PUBLIC_SITE_ORIGIN` com HTTP, domínios externos, portas ou userinfo) **nunca** substituem silenciosamente `https://arkaex.com.br`.
+  - Exige estritamente **HTTPS** sem portas explícitas nem credenciais (`http://...`, origens externas, `https://arkaex.com.br:8443`, `user@`, trailing dot e host spoofing são rejeitados).
+  - `assertTrustedQrRequestHeaders()` rejeita cabeçalhos `Host` / `X-Forwarded-Host` adulterados e `X-Forwarded-Proto: http` nas rotas `/invites/activate`, `/invites/rotate` e `/invites/qr`.
+- **`src/server/shared/churchManagementHandlers.ts`:** validação executada **antes** de qualquer mutação em banco, retornando **`403 FORBIDDEN_QR_ORIGIN_MANIPULATION`** sem gerar nem rotacionar convite no PostgreSQL.
+- **`apps/web-public/public/sw.js` e `PwaRuntimeBar.tsx`:** eventos `activate`, `ARKA_PURGE_CACHES` e `purgePwaClientSessionCaches()` agora filtram e removem exclusivamente namespaces com prefixo **`arka-ex-`**, preservando caches de eventuais outras aplicações na mesma origem.
 
 ---
 

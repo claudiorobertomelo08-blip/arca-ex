@@ -31,6 +31,7 @@ import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from '../stage2/cryp
 import type { Stage2Db } from '../stage2/db.ts';
 import {
   assertTrustedPublicOriginCandidateForQr,
+  assertTrustedQrRequestHeaders,
   generateChurchQrArtifacts,
   generateChurchQrPngBuffer,
   generateChurchQrSvg,
@@ -785,6 +786,17 @@ export async function handleChurchManagementSubPath(
             );
           }
 
+          try {
+            assertTrustedQrRequestHeaders(req.headers);
+          } catch {
+            return jsonNoStoreResponse(
+              { error: 'FORBIDDEN_QR_ORIGIN_MANIPULATION' },
+              403,
+              {},
+              true,
+            );
+          }
+
           let resolvedPublicOrigin: string;
           if (body.publicOrigin !== undefined) {
             try {
@@ -976,6 +988,17 @@ export async function handleChurchManagementSubPath(
           return jsonNoStoreResponse(
             { error: 'INVITE_NOT_ACTIVE_OR_INVALID' },
             404,
+            {},
+            true,
+          );
+        }
+
+        try {
+          assertTrustedQrRequestHeaders(req.headers);
+        } catch {
+          return jsonNoStoreResponse(
+            { error: 'FORBIDDEN_QR_ORIGIN_MANIPULATION' },
+            403,
             {},
             true,
           );

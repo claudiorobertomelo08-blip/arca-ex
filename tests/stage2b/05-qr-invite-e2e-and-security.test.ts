@@ -23,11 +23,14 @@ import {
 import { handleStage2AdminRequest } from '../../src/server/stage2/router.ts';
 import {
   assertTrustedPublicOriginCandidateForQr,
+  assertTrustedQrRequestHeaders,
   buildChurchInviteJoinUrl,
   generateChurchQrArtifacts,
+  getConfiguredCanonicalQrOrigin,
   parseAndValidateJoinPathForChurch,
   resolveCanonicalPublicOriginForQr,
   sanitizeQrFilename,
+  TEMPORARY_CANONICAL_QR_ORIGIN,
 } from '../../src/server/stage2b/qrGenerator.ts';
 import InviteChurchPage, {
   generateMetadata as generateInviteChurchMetadata,
@@ -250,6 +253,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
   });
 
   it('1. generates deterministic local SVG & 1024x1024 PNG QR codes with 4-module quiet zone, white bg, sanitized filenames, and stripped admin host', async () => {
+    expect(TEMPORARY_CANONICAL_QR_ORIGIN).toBe('https://arkaex.com.br');
     expect(resolveCanonicalPublicOriginForQr('https://admin.arkaex.com.br')).toBe(
       'https://arkaex.com.br',
     );
@@ -259,8 +263,65 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
     expect(resolveCanonicalPublicOriginForQr('https://evil-phishing.example.test')).toBe(
       'https://arkaex.com.br',
     );
+    expect(resolveCanonicalPublicOriginForQr('http://arkaex.com.br')).toBe(
+      'https://arkaex.com.br',
+    );
     expect(() =>
       assertTrustedPublicOriginCandidateForQr('https://evil-phishing.example.test'),
+    ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+    expect(() => assertTrustedPublicOriginCandidateForQr('http://arkaex.com.br')).toThrow(
+      'FORBIDDEN_QR_ORIGIN_MANIPULATION',
+    );
+    expect(() => assertTrustedPublicOriginCandidateForQr('http://localhost:3000')).toThrow(
+      'FORBIDDEN_QR_ORIGIN_MANIPULATION',
+    );
+    expect(() => assertTrustedPublicOriginCandidateForQr('https://arkaex.com.br:8443')).toThrow(
+      'FORBIDDEN_QR_ORIGIN_MANIPULATION',
+    );
+    expect(() =>
+      assertTrustedPublicOriginCandidateForQr('https://arkaex.com.br@evil.test'),
+    ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+    expect(() => assertTrustedPublicOriginCandidateForQr('https://arkaex.com.br.')).toThrow(
+      'FORBIDDEN_QR_ORIGIN_MANIPULATION',
+    );
+
+    // Unvalidated env overrides (HTTP, external domain, port injection) MUST NEVER replace https://arkaex.com.br
+    const prevPubOrigin = process.env.ARKA_PUBLIC_ORIGIN;
+    const prevNextOrigin = process.env.NEXT_PUBLIC_SITE_ORIGIN;
+    try {
+      for (const untrustedEnv of [
+        'http://arkaex.com.br',
+        'https://unvalidated-override.example.test',
+        'https://arkaex.com.br:8443',
+        'http://localhost:3000',
+      ]) {
+        process.env.ARKA_PUBLIC_ORIGIN = untrustedEnv;
+        process.env.NEXT_PUBLIC_SITE_ORIGIN = untrustedEnv;
+        expect(getConfiguredCanonicalQrOrigin()).toBe('https://arkaex.com.br');
+      }
+    } finally {
+      if (prevPubOrigin === undefined) delete process.env.ARKA_PUBLIC_ORIGIN;
+      else process.env.ARKA_PUBLIC_ORIGIN = prevPubOrigin;
+      if (prevNextOrigin === undefined) delete process.env.NEXT_PUBLIC_SITE_ORIGIN;
+      else process.env.NEXT_PUBLIC_SITE_ORIGIN = prevNextOrigin;
+    }
+
+    // Header-level Host / X-Forwarded-Host / X-Forwarded-Proto spoofing MUST throw
+    expect(() =>
+      assertTrustedQrRequestHeaders(new Headers({ 'x-forwarded-host': 'evil.attacker.test' })),
+    ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+    expect(() =>
+      assertTrustedQrRequestHeaders(
+        new Headers({ 'x-forwarded-host': 'arkaex.com.br, evil.attacker.test' }),
+      ),
+    ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+    expect(() =>
+      assertTrustedQrRequestHeaders(new Headers({ host: 'evil.attacker.test' })),
+    ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+    expect(() =>
+      assertTrustedQrRequestHeaders(
+        new Headers({ 'x-forwarded-host': 'arkaex.com.br', 'x-forwarded-proto': 'http' }),
+      ),
     ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
     expect(sanitizeQrFilename('../../Igreja Esperança!\r\n', 'svg')).toBe(
       'church-qr-igreja-esperan-a.svg',
@@ -391,6 +452,40 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
     expect(((await spoofedOriginRes.json()) as { error: string }).error).toBe(
       'FORBIDDEN_QR_ORIGIN_MANIPULATION',
     );
+
+    // HTTP downgrade or spoofed X-Forwarded-Host on /invites/activate MUST fail 403 without mutating DB
+    for (const [label, extraHeaders, bodyOrigin] of [
+      ['HTTP downgrade', {}, 'http://arkaex.com.br'],
+      [
+        'X-Forwarded-Host spoofing',
+        { 'x-forwarded-host': 'evil-host.example.test' },
+        'https://arkaex.com.br',
+      ],
+      ['X-Forwarded-Proto http', { 'x-forwarded-proto': 'http' }, 'https://arkaex.com.br'],
+    ] as const) {
+      const rejectedRes = await handleStage2bRequest(
+        new Request(
+          `https://arkaex.com.br/api/churches/${STAGE2_SEED_IDS.churchEsperancaId}/invites/activate`,
+          {
+            method: 'POST',
+            headers: {
+              Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${pastorConsumerToken}`,
+              'Content-Type': 'application/json',
+              ...extraHeaders,
+            },
+            body: JSON.stringify({
+              confirmManager: true,
+              publicOrigin: bodyOrigin,
+            }),
+          },
+        ),
+        { db, rateLimiter, nonceStore, config, inviteSecretsOverride: TEST_INVITE_SECRETS },
+      );
+      expect(rejectedRes.status, label).toBe(403);
+      expect(((await rejectedRes.json()) as { error: string }).error, label).toBe(
+        'FORBIDDEN_QR_ORIGIN_MANIPULATION',
+      );
+    }
 
     // Activate via web_consumer HttpOnly cookie parity
     const activateRes = await handleStage2bRequest(

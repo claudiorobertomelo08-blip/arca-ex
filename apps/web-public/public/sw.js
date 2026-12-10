@@ -15,7 +15,8 @@
 //   3. Full cache purge on ARKA_PURGE_CACHES message (logout).
 // ============================================================================
 
-const ARKA_STATIC_CACHE = 'arka-ex-static-v1';
+const ARKA_CACHE_PREFIX = 'arka-ex-';
+const ARKA_STATIC_CACHE = `${ARKA_CACHE_PREFIX}static-v1`;
 const STATIC_PRECACHE_URLS = [
   '/offline.html',
   '/icon.svg',
@@ -23,6 +24,10 @@ const STATIC_PRECACHE_URLS = [
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
 ];
+
+function isArkaOwnedCacheName(cacheName) {
+  return typeof cacheName === 'string' && cacheName.startsWith(ARKA_CACHE_PREFIX);
+}
 
 const NEVER_CACHE_PREFIXES = [
   '/api/',
@@ -98,7 +103,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== ARKA_STATIC_CACHE)
+            .filter((key) => isArkaOwnedCacheName(key) && key !== ARKA_STATIC_CACHE)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -110,7 +115,23 @@ self.addEventListener('message', (event) => {
   const data = event && event.data;
   if (data && data.type === 'ARKA_PURGE_CACHES') {
     event.waitUntil(
-      caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))),
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter((key) => isArkaOwnedCacheName(key))
+              .map((key) => caches.delete(key)),
+          ),
+        )
+        .then((results) => {
+          if (event.ports && event.ports[0]) {
+            event.ports[0].postMessage({
+              type: 'ARKA_CACHES_PURGED',
+              deletedCount: results.filter(Boolean).length,
+            });
+          }
+        }),
     );
   }
 });

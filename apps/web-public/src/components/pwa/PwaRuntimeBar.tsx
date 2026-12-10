@@ -7,16 +7,24 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export const ARKA_CACHE_PREFIX = 'arka-ex-';
+
+export function isArkaOwnedCacheKey(key: string): boolean {
+  return typeof key === 'string' && key.startsWith(ARKA_CACHE_PREFIX);
+}
+
 /**
  * Mandatory logout cache purge (03-CONTRATOS §4.2 / Governança §8):
- * Deletes every Cache Storage namespace in the origin and signals the
- * active Service Worker to purge any residual entries.
+ * Deletes ONLY Cache Storage namespaces belonging to ARKA EX (`arka-ex-*`)
+ * while preserving third-party/co-origin app caches, and signals the active SW.
  */
 export async function purgePwaClientSessionCaches(): Promise<void> {
   try {
     if (typeof window !== 'undefined' && 'caches' in window) {
       const keys = await window.caches.keys();
-      await Promise.all(keys.map((key) => window.caches.delete(key)));
+      await Promise.all(
+        keys.filter((key) => isArkaOwnedCacheKey(key)).map((key) => window.caches.delete(key)),
+      );
     }
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       const registration = await navigator.serviceWorker.getRegistration();
