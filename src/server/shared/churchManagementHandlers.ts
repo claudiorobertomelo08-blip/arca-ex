@@ -30,6 +30,7 @@ import {
 import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from '../stage2/crypto.ts';
 import type { Stage2Db } from '../stage2/db.ts';
 import {
+  assertTrustedPublicOriginCandidateForQr,
   generateChurchQrArtifacts,
   generateChurchQrPngBuffer,
   generateChurchQrSvg,
@@ -784,6 +785,22 @@ export async function handleChurchManagementSubPath(
             );
           }
 
+          let resolvedPublicOrigin: string;
+          if (body.publicOrigin !== undefined) {
+            try {
+              resolvedPublicOrigin = assertTrustedPublicOriginCandidateForQr(body.publicOrigin);
+            } catch {
+              return jsonNoStoreResponse(
+                { error: 'FORBIDDEN_QR_ORIGIN_MANIPULATION' },
+                403,
+                {},
+                true,
+              );
+            }
+          } else {
+            resolvedPublicOrigin = resolveCanonicalPublicOriginForQr();
+          }
+
           const { rawCode, tokenPrefix } = generateCsrngInviteCode(24);
           const serverProof = await deriveInviteServerProof(
             churchId,
@@ -806,25 +823,8 @@ export async function handleChurchManagementSubPath(
             };
           });
 
-          const reqUrlOrigin = (() => {
-            try {
-              const parsed = new URL(req.url);
-              if (parsed.hostname && parsed.hostname !== 'localhost') {
-                return parsed.origin;
-              }
-              return process.env.ARKA_PUBLIC_ORIGIN || parsed.origin;
-            } catch {
-              return process.env.ARKA_PUBLIC_ORIGIN || null;
-            }
-          })();
-
-          const requestedOrigin =
-            typeof body.publicOrigin === 'string' && body.publicOrigin.trim()
-              ? body.publicOrigin.trim()
-              : reqUrlOrigin;
-
           const qrArtifacts = await generateChurchQrArtifacts({
-            publicOrigin: resolveCanonicalPublicOriginForQr(requestedOrigin),
+            publicOrigin: resolvedPublicOrigin,
             churchId,
             churchSlug: resRows.slug,
             rawCode,
@@ -981,17 +981,21 @@ export async function handleChurchManagementSubPath(
           );
         }
 
-        const reqOriginCandidate =
-          typeof body.publicOrigin === 'string' && body.publicOrigin.trim()
-            ? body.publicOrigin.trim()
-            : (() => {
-                try {
-                  return new URL(req.url).origin;
-                } catch {
-                  return null;
-                }
-              })();
-        const publicOrigin = resolveCanonicalPublicOriginForQr(reqOriginCandidate);
+        let publicOrigin: string;
+        if (body.publicOrigin !== undefined) {
+          try {
+            publicOrigin = assertTrustedPublicOriginCandidateForQr(body.publicOrigin);
+          } catch {
+            return jsonNoStoreResponse(
+              { error: 'FORBIDDEN_QR_ORIGIN_MANIPULATION' },
+              403,
+              {},
+              true,
+            );
+          }
+        } else {
+          publicOrigin = resolveCanonicalPublicOriginForQr();
+        }
         const joinUrl = `${publicOrigin}${parsedJoin.joinPath}`;
         const filename = sanitizeQrFilename(authCheck.church.slug, format);
 

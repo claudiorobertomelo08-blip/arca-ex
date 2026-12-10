@@ -1,8 +1,8 @@
 # Plano de Implementação em Blocos Verificáveis e Critérios de Aceite — Etapa 2B
 
-**Status de Execução (Ambiente Isolado):** **Blocos `B1`, `B2`, `B3`, `B4` e `B5` concluídos exclusivamente no ambiente isolado de desenvolvimento** (`B3` consolidado até `3e9f579`; `B4` consolidado até `f8b22df895cc00f33339c4407fad30f02783be86` — ver `11-RELATORIO-ENTREGA-BLOCO-B4.md`; **`B5` concluído e verificado no ambiente isolado — ver `12-RELATORIO-ENTREGA-BLOCO-B5.md`, aguardando sincronização manual do fundador**). **Blocos `B6` e `B7` NÃO iniciados nesta etapa; `Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
+**Status de Execução (Ambiente Isolado):** **Blocos `B1`..`B5` sincronizados no GitHub (`B5` consolidado no commit `8e296689157dc760f8015f10ae6b369b9a5f67a1`) e Bloco `B6` + endurecimento de origem QR concluídos exclusivamente no ambiente isolado de desenvolvimento** (*ver [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md), aguardando sincronização manual do fundador*). **Bloco `B7` ainda NÃO iniciado nesta rodada; `Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
 **Entregáveis Cobertos:** **Entregável 6** (Plano de Implementação em Blocos Pequenos e Verificáveis) e **Entregável 7** (Critérios de Teste e Aceite de Cada Bloco)  
-**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md) · [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md)
+**Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md) · [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md) · [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md)
 
 ---
 
@@ -88,9 +88,8 @@
 ---
 
 ### Bloco `B5` — Experiência QR Code, Confirmação Expressa e Gerador/Controle de Convites (`SVG` / `PNG`)
-- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA NO WORKSPACE ISOLADO** *(ver detalhes completos em [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md), aguardando conferência e sincronização manual pelo fundador)*.
-  - Resultados verificados no ambiente isolado: **90/90 testes (`17/17` arquivos em `npm run test:all`, sendo `7/7` em `tests/stage2b/05-qr-invite-e2e-and-security.test.ts`)**, `tsc --noEmit`, `vite build`, e builds Next.js de produção (`next typegen` + `tsc` + `next build`) de `apps/web-public` e `apps/admin-web` aprovados.
-  - Ressalvas preservadas: `Stage2Db` permanece em `PGlite` isolado, runtime `deno` indisponível no container isolado (`DENO_NOT_FOUND`), ausência de lockfile para `npm audit` (`ENOLOCK`) e ausência de validação externa (Supabase Cloud, GoTrue/OAuth/SMTP reais, E2E externo e GitHub Actions).
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA E SINCRONIZADA NO COMMIT `8e296689157dc760f8015f10ae6b369b9a5f67a1` (`8e29668`)** *(ver [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md); decisão posterior do fundador mantém temporariamente `https://arkaex.com.br` como origem canônica de QR com endurecimento contra manipulação de origem registrado no Bloco B6)*.
+  - Resultados verificados no ambiente isolado: **90/90 testes (`17/17` arquivos em `npm run test:all`)** na rodada B5.
 - **Dependências resolvidas no ambiente isolado:** `DEP-12`, consolidação ponta a ponta de `DEP-03`/`DEP-04`.
 - **Escopo de implementação:**
   - Instalar `qrcode` (+ `@types/qrcode`) em `package.json` (única dependência nova necessária);
@@ -109,7 +108,9 @@
 ---
 
 ### Bloco `B6` — Paridade PWA/Expo de Consumo + Gestão da Própria Igreja e Service Worker Zero-Vazamento
-- **Dependências resolvidas:** `DEP-07`, integração completa de `DEP-01` e `DEP-13`.
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA NO WORKSPACE ISOLADO** *(ver [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md), aguardando conferência e sincronização manual pelo fundador)*.
+  - Resultados verificados no ambiente isolado: **94/94 testes (`18/18` arquivos em `npm run test:all`, incluindo `tests/stage2b/06-pwa-cache-isolation-and-church-mgmt.test.ts`), `tsc --noEmit`, `vite build` e builds Next.js (`apps/web-public` e `apps/admin-web`) aprovados**.
+- **Dependências resolvidas no ambiente isolado:** `DEP-07`, integração completa de `DEP-01` e `DEP-13`, além de decisão temporária de domínio QR `https://arkaex.com.br` com bloqueio `403 FORBIDDEN_QR_ORIGIN_MANIPULATION`.
 - **Escopo de implementação:**
   - Implementar `manifest.ts`, ícones oficiais, `offline.html`, `sw.js` estritamente whitelist (static-only / `NetworkOnly` para `/api/*`, auth, convites e gestão) e purge completo no logout;
   - Implementar páginas autenticadas no PWA: `/minha-conta` (seguir/deixar de seguir, troca de contexto `active` em tempo real `ADR-002`, pedidos de oração próprios e da igreja ativa) e `/igreja/[churchId]` (gestão da própria igreja no celular/web via `web_consumer` + `14 elos`, compartilhando `/api/churches/:churchId/*` com paridade para `mobile`, sem qualquer acesso soberano).

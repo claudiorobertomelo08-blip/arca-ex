@@ -363,14 +363,13 @@ describe('Etapa 2B — Bloco B3: Fundação apps/web-public, SSR Público, SEO, 
     }
   });
 
-  it('maintains strict physical separation (Estrutura 1A) with zero admin-web imports or unapproved B5/B6/B7 surfaces', () => {
+  it('maintains strict physical separation (Estrutura 1A) with zero admin-web imports or Stage 4 / GX modules', () => {
     const webPublicRoot = path.resolve(process.cwd(), 'apps/web-public');
     const files = collectFilesRecursive(webPublicRoot);
     const relativeFiles = files.map((f) => path.relative(webPublicRoot, f).replace(/\\/g, '/'));
 
-    // Strictly forbidden before B6/B7 implementation (PWA service worker, manifest, offline page, and member account hub):
-    expect(relativeFiles.some((f) => /(^|\/)(sw\.js|manifest\.ts|offline\.html)$/.test(f))).toBe(false);
-    expect(relativeFiles.some((f) => /minha-conta/.test(f))).toBe(false);
+    // Strictly forbidden before Stage 4 / GX (no video/bunny/analytics/orbital/pf-03 modules):
+    expect(relativeFiles.some((f) => /(video|bunny|analytics|orbital|pf-03)/i.test(f))).toBe(false);
 
     for (const file of files) {
       if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue;

@@ -1,8 +1,15 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import './globals.css';
 import { getPublicSiteOrigin } from '../lib/seo.ts';
+import { PwaRuntimeBar } from '../components/pwa/PwaRuntimeBar.tsx';
+
+export const viewport: Viewport = {
+  themeColor: '#1E3A8A',
+  width: 'device-width',
+  initialScale: 1,
+};
 
 export function generateMetadata(): Metadata {
   const origin = getPublicSiteOrigin();
@@ -14,6 +21,15 @@ export function generateMetadata(): Metadata {
     },
     description:
       'Portal público institucional do ARKA EX para consulta verificada de igrejas, horários de cultos, avisos e documentos oficiais.',
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'default',
+      title: 'ARKA EX',
+    },
+    icons: {
+      icon: '/icon.svg',
+      apple: '/apple-touch-icon.png',
+    },
     openGraph: {
       type: 'website',
       locale: 'pt_BR',
@@ -27,14 +43,14 @@ export default function PublicRootLayout({ children }: { children: ReactNode }) 
     <html lang="pt-BR">
       <body className="min-h-screen bg-[#FBF9F5] text-[#1C1917] antialiased selection:bg-[#1E3A8A]/15 selection:text-[#1E3A8A]">
         <header className="border-b border-[#E5E0D5] bg-[#FBF9F5]/95">
-          <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
             <Link
               href="/"
               className="font-editorial text-lg font-semibold tracking-tight text-[#1C1917] hover:text-[#1E3A8A] transition-colors"
             >
               ARKA EX
             </Link>
-            <nav aria-label="Navegação institucional" className="flex flex-wrap items-center gap-5 text-sm">
+            <nav aria-label="Navegação institucional" className="flex flex-wrap items-center gap-4 text-sm">
               <Link
                 href="/"
                 className="text-[#57534E] hover:text-[#1C1917] transition-colors"
@@ -42,10 +58,10 @@ export default function PublicRootLayout({ children }: { children: ReactNode }) 
                 Diretório Verificado
               </Link>
               <Link
-                href="/sitemap.xml"
+                href="/minha-conta"
                 className="text-[#57534E] hover:text-[#1C1917] transition-colors"
               >
-                Sitemap Público
+                Minha Conta
               </Link>
               <Link
                 href="/entrar"
@@ -59,6 +75,7 @@ export default function PublicRootLayout({ children }: { children: ReactNode }) 
               >
                 Criar conta
               </Link>
+              <PwaRuntimeBar />
             </nav>
             <span className="hidden text-xs uppercase tracking-[0.14em] text-[#78350F] sm:inline">
               Registro Público

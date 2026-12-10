@@ -45,34 +45,101 @@ export function sanitizeQrFilename(slug: string | null | undefined, format: QrEx
   return `church-qr-${safeSlug}.${ext}`;
 }
 
+export const TEMPORARY_CANONICAL_QR_ORIGIN = 'https://arkaex.com.br';
+
+function normalizeOriginCandidate(rawOrigin: string): { origin: string; host: string; hostname: string } | null {
+  try {
+    const parsed = new URL(rawOrigin.trim());
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    if (parsed.username || parsed.password) {
+      return null;
+    }
+    if (parsed.hostname.toLowerCase().startsWith('admin.')) {
+      parsed.hostname = parsed.hostname.slice('admin.'.length);
+    }
+    return {
+      origin: `${parsed.protocol}//${parsed.host}`,
+      host: parsed.host.toLowerCase(),
+      hostname: parsed.hostname.toLowerCase(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getConfiguredCanonicalQrOrigin(): string {
+  const envOrigin =
+    process.env.ARKA_PUBLIC_ORIGIN?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_ORIGIN?.trim() ||
+    '';
+  if (envOrigin && envOrigin !== 'MY_APP_URL') {
+    const normalized = normalizeOriginCandidate(envOrigin);
+    if (normalized) {
+      return normalized.origin;
+    }
+  }
+  return TEMPORARY_CANONICAL_QR_ORIGIN;
+}
+
 /**
- * Normalizes a public canonical origin and ensures admin hosts are never encoded in QR links.
+ * Validates an explicit client-supplied QR origin against the server-configured
+ * canonical public origin (`https://arkaex.com.br` or `ARKA_PUBLIC_ORIGIN`).
+ * Blocks open-redirect / QR phishing origin manipulation.
+ */
+export function assertTrustedPublicOriginCandidateForQr(rawOrigin: unknown): string {
+  if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) {
+    throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+  }
+  const normalizedCandidate = normalizeOriginCandidate(rawOrigin);
+  if (!normalizedCandidate) {
+    throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+  }
+
+  const canonical = normalizeOriginCandidate(getConfiguredCanonicalQrOrigin())!;
+  if (normalizedCandidate.host === canonical.host) {
+    return normalizedCandidate.origin;
+  }
+
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (normalizedCandidate.hostname === 'localhost' || normalizedCandidate.hostname === '127.0.0.1')
+  ) {
+    return normalizedCandidate.origin;
+  }
+
+  throw new Error('FORBIDDEN_QR_ORIGIN_MANIPULATION');
+}
+
+/**
+ * Normalizes a public canonical origin and ensures admin hosts and untrusted
+ * third-party origins are NEVER encoded in institutional QR links.
  */
 export function resolveCanonicalPublicOriginForQr(rawOrigin?: string | null): string {
-  const candidate = (
-    rawOrigin ||
-    process.env.ARKA_PUBLIC_ORIGIN ||
-    process.env.NEXT_PUBLIC_SITE_ORIGIN ||
-    'https://arkaex.com.br'
-  ).trim();
-
-  let parsed: URL;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    return 'https://arkaex.com.br';
+  const canonicalOrigin = getConfiguredCanonicalQrOrigin();
+  if (!rawOrigin || !rawOrigin.trim()) {
+    return canonicalOrigin;
   }
 
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    return 'https://arkaex.com.br';
+  const normalizedCandidate = normalizeOriginCandidate(rawOrigin);
+  if (!normalizedCandidate) {
+    return canonicalOrigin;
   }
 
-  // Never encode admin.<domain> into institutional QR codes (Estructura 1A / D2B-01)
-  if (parsed.hostname.toLowerCase().startsWith('admin.')) {
-    parsed.hostname = parsed.hostname.slice('admin.'.length);
+  const canonical = normalizeOriginCandidate(canonicalOrigin)!;
+  if (normalizedCandidate.host === canonical.host) {
+    return normalizedCandidate.origin;
   }
 
-  return `${parsed.protocol}//${parsed.host}`;
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (normalizedCandidate.hostname === 'localhost' || normalizedCandidate.hostname === '127.0.0.1')
+  ) {
+    return normalizedCandidate.origin;
+  }
+
+  return canonicalOrigin;
 }
 
 export function buildChurchInviteJoinPath(churchId: string, rawCode: string): string {

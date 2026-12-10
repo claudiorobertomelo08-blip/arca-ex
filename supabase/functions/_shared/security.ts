@@ -165,6 +165,14 @@ export const RATE_LIMIT_POLICIES: Record<string, RateLimitPolicy> = {
     maxRequests: 20,
     description: 'Stage 2B Bloco B5 manual church membership request anti-abuse throttling',
   },
+  consumer_actions: {
+    id: 'consumer_actions',
+    phase: '2B_stage2_spec',
+    activeInStage1: false,
+    windowMs: 60_000,
+    maxRequests: 60,
+    description: 'Stage 2B Bloco B6 authenticated consumer follow, context, and prayer mutations',
+  },
   edge_app_mutations: {
     id: 'edge_app_mutations',
     phase: '2C_stage3_spec',

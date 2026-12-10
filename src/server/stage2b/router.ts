@@ -45,6 +45,7 @@ import {
   handleSharedChurchManagementRequest,
   jsonNoStoreResponse,
 } from '../shared/churchManagementHandlers.ts';
+import { handleConsumerHubRequest } from './consumerHubHandlers.ts';
 
 export const ARK_INVITE_COOKIE_NAME = 'ark_invite_ctx';
 export { ARK_CONSUMER_SESSION_COOKIE_NAME, ARK_OAUTH_STATE_COOKIE_NAME, ARK_ORIGIN_COOKIE_NAME };
@@ -280,7 +281,7 @@ export async function handleStage2bRequest(
 
   // 1. CSRF / Origin check for cookie-carrying mutating requests
   const origin = req.headers.get('origin');
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host');
+  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || url.host;
   if (
     origin &&
     host &&
@@ -1084,7 +1085,18 @@ export async function handleStage2bRequest(
     );
   }
 
-  // 7. Bloco B4 Consumer Auth & Origin Context Endpoints (/api/auth/consumer/*)
+  // 7. Bloco B6 Consumer Account Hub, Follows, Context & Prayers (/api/consumer/*)
+  if (pathname.startsWith('/api/consumer/')) {
+    return handleConsumerHubRequest(req, url, {
+      db: ctx.db,
+      rateLimiter: ctx.rateLimiter,
+      config,
+      nowMs,
+      sessionCookieName: ARK_CONSUMER_SESSION_COOKIE_NAME,
+    });
+  }
+
+  // 8. Bloco B4 Consumer Auth & Origin Context Endpoints (/api/auth/consumer/*)
   if (pathname.startsWith('/api/auth/consumer/')) {
     return handleConsumerAuthRoute(req, url, pathname, method, {
       ...ctx,

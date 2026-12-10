@@ -5,7 +5,7 @@
 **Repositório oficial:** `claudiorobertomelo08-blip/arca-ex`  
 **Base anterior auditada:** Commit **`f8b22df895cc00f33339c4407fad30f02783be86`** (`f8b22df` — encerramento consolidado do Bloco B4).  
 **Autorização aplicável:** Autorização expressa do fundador para continuidade progressiva da construção da Etapa 2B em ambiente isolado de desenvolvimento (`B5 → B6 → B7`), sem reabrir o B4 e mantendo preservadas todas as migrations existentes (`000100..001400`).  
-**Rastreabilidade de publicação:** Os arquivos criados e modificados no Bloco B5 encontram-se **neste workspace isolado para revisão e sincronização manual pelo fundador** (não há alegação de push, commit externo ou validação no GitHub Actions).
+**Rastreabilidade de publicação:** O Bloco B5 foi sincronizado no repositório oficial pelo commit **`8e296689157dc760f8015f10ae6b369b9a5f67a1`**. O endurecimento posterior de origem QR e a construção do Bloco B6 seguem registrados em [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md).
 
 ---
 

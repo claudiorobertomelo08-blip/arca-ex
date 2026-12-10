@@ -22,6 +22,7 @@ import {
 } from '../../src/server/stage2b/router.ts';
 import { handleStage2AdminRequest } from '../../src/server/stage2/router.ts';
 import {
+  assertTrustedPublicOriginCandidateForQr,
   buildChurchInviteJoinUrl,
   generateChurchQrArtifacts,
   parseAndValidateJoinPathForChurch,
@@ -255,6 +256,12 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
     expect(resolveCanonicalPublicOriginForQr('https://arkaex.com.br/caminho-extra')).toBe(
       'https://arkaex.com.br',
     );
+    expect(resolveCanonicalPublicOriginForQr('https://evil-phishing.example.test')).toBe(
+      'https://arkaex.com.br',
+    );
+    expect(() =>
+      assertTrustedPublicOriginCandidateForQr('https://evil-phishing.example.test'),
+    ).toThrow('FORBIDDEN_QR_ORIGIN_MANIPULATION');
     expect(sanitizeQrFilename('../../Igreja Esperança!\r\n', 'svg')).toBe(
       'church-qr-igreja-esperan-a.svg',
     );
@@ -361,6 +368,29 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
       { db, rateLimiter, nonceStore, config, inviteSecretsOverride: TEST_INVITE_SECRETS },
     );
     expect(noConfirmRes.status).toBe(400);
+
+    // Manipulated external publicOrigin MUST fail with 403 FORBIDDEN_QR_ORIGIN_MANIPULATION
+    const spoofedOriginRes = await handleStage2bRequest(
+      new Request(
+        `https://arkaex.com.br/api/churches/${STAGE2_SEED_IDS.churchEsperancaId}/invites/activate`,
+        {
+          method: 'POST',
+          headers: {
+            Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${pastorConsumerToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            confirmManager: true,
+            publicOrigin: 'https://evil-phishing.example.test',
+          }),
+        },
+      ),
+      { db, rateLimiter, nonceStore, config, inviteSecretsOverride: TEST_INVITE_SECRETS },
+    );
+    expect(spoofedOriginRes.status).toBe(403);
+    expect(((await spoofedOriginRes.json()) as { error: string }).error).toBe(
+      'FORBIDDEN_QR_ORIGIN_MANIPULATION',
+    );
 
     // Activate via web_consumer HttpOnly cookie parity
     const activateRes = await handleStage2bRequest(
