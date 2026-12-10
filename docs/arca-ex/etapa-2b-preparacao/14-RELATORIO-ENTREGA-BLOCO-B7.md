@@ -1,9 +1,10 @@
 # ARKA EX — Relatório de Entrega e Verificação Isolada do Bloco B7 (Hardening Final, Escopo Negativo e Aceite Global da Etapa 2B)
 
-**Status do Bloco B7:** **CONSTRUÇÃO ISOLADA DOS BLOCOS `B1`..`B7` CONCLUÍDA NO AMBIENTE ISOLADO (aguardando sincronização manual do fundador para o repositório oficial e com ressalvas de validação externa preservadas)** — *esta entrega NÃO declara o produto pronto para produção aberta nem equivale a aprovação de deploy.*  
+**Status do Bloco B7:** **ENTREGA B7 CONCLUÍDA NO AMBIENTE ISOLADO E SINCRONIZADA NO GITHUB (com ressalvas de validação externa mantidas)** — *este registro confirma a sincronização dos artefatos no repositório oficial e NÃO declara o produto pronto para produção aberta nem equivale a aprovação de deploy.*  
 **Protocolo de Governança:** Gemini constrói, testa e documenta · ChatGPT revisa e orienta · GitHub registra · O fundador decide.  
 **Repositório oficial:** `claudiorobertomelo08-blip/arca-ex`  
-**Base sincronizada anterior:** Commit **`0068b61db454c2a692a16a3b8d9ff6709e062e2e`** (`0068b61`, Bloco B6 base). Os ajustes pontuais do Bloco B6 (QR HTTPS/Host lock + SW `arka-ex-*` scope) e todo o Bloco B7 residem no **workspace isolado**, aguardando sincronização/commit manual do fundador (este container não possui `.git` nem credenciais do GitHub).
+**Commit sincronizado da entrega B7 (consolidação B1..B7):** **`ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`** (`ac6bbdb`, sucedendo `0068b61db454c2a692a16a3b8d9ff6709e062e2e`).  
+**Rastreabilidade:** Os ajustes pontuais do Bloco B6 (QR HTTPS/Host lock + limpeza SW restrita ao prefixo `arka-ex-`), a entrega completa do Bloco B7 e a pasta `docs/arca-ex/entrega-etapa-2b/` encontram-se sincronizados no GitHub oficial pelo commit **`ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`**.
 
 ---
 
@@ -42,10 +43,9 @@
 
 ---
 
-## 3. Pendências Externas Preservadas (Fora do Sandbox)
+## 3. Limitações e Validações Externas Mantidas Abertas (Sem Declaração de Produção Validada)
 
-- Sincronização e commit manual desta rodada pelo fundador no GitHub (`claudiorobertomelo08-blip/arca-ex`).
-- Execução real do **GitHub Actions CI** independente e teste com binário **Deno** real.
+- Execução independente no **GitHub Actions CI** e validação CLI direta no binário **Deno** real sobre as Edge Functions.
 - Substituição de `Stage2Db` (`PGlite` em memória) por PostgreSQL gerenciado (**Supabase Cloud** + `supabase db push` das 14 migrações).
-- Ativação em produção com **Supabase GoTrue** (`ARKA_CONSUMER_AUTH_MODE=supabase_gotrue`), Google OAuth real, Custom Access Token Hook/JWKS, e-mail SMTP transacional e store distribuído de nonces/rate-limiting.
-- Implantação física dual-host (`domínio público` em `apps/web-public` e `admin.<domínio>` em `apps/admin-web`) e eventual migração da origem temporária `https://arkaex.com.br` quando o fundador definir outro domínio final (`D2B-01`).
+- Ativação e validação ponta a ponta em produção com **Supabase GoTrue** (`ARKA_CONSUMER_AUTH_MODE=supabase_gotrue`), Google OAuth real, Custom Access Token Hook/JWKS, e-mail SMTP transacional e store distribuído de nonces/rate-limiting.
+- Implantação física dual-host (`domínio público` em `apps/web-public` e `admin.<domínio>` em `apps/admin-web`), testes HTTP/browser E2E reais em HTTPS e eventual migração da origem temporária aprovada `https://arkaex.com.br` caso o fundador defina outro domínio final (`D2B-01`).

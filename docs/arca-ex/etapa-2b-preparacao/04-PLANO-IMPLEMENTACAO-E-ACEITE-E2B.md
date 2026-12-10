@@ -1,6 +1,6 @@
 # Plano de Implementação em Blocos Verificáveis e Critérios de Aceite — Etapa 2B
 
-**Status de Execução (Ambiente Isolado):** **Blocos `B1`..`B7` CONCLUÍDOS no ambiente isolado de desenvolvimento** (`B4` auditado em `f8b22df`, `B5` consolidado em `8e29668`, `B6` base sincronizado em `0068b61`; revisão pontual do `B6` + `B7` aguardando sincronização manual do fundador no GitHub — *ver [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md) e [`../entrega-etapa-2b/`](../entrega-etapa-2b/00-RESUMO-EXECUTIVO-ENTREGA-ETAPA-2B.md)*). **`Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
+**Status de Execução (Ambiente Isolado & Sincronização):** **Blocos `B1`..`B7` CONCLUÍDOS no ambiente isolado e sincronizados no GitHub oficial pelo commit `ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2` (`ac6bbdb`)** (*sucedendo `f8b22df` B4, `8e29668` B5 e `0068b61` B6 base — ver [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md) e [`../entrega-etapa-2b/`](../entrega-etapa-2b/00-RESUMO-EXECUTIVO-ENTREGA-ETAPA-2B.md)*). **`Stage2Db` permanece em `PGlite` isolado e o produto NÃO está pronto para produção ou deploy.**  
 **Entregáveis Cobertos:** **Entregável 6** (Plano de Implementação em Blocos Pequenos e Verificáveis) e **Entregável 7** (Critérios de Teste e Aceite de Cada Bloco)  
 **Referências:** [`01-MATRIZ-DEPENDENCIAS-E2B.md`](./01-MATRIZ-DEPENDENCIAS-E2B.md) · [`03-CONTRATOS-E-INTERFACES-E2B.md`](./03-CONTRATOS-E-INTERFACES-E2B.md) · [`11-RELATORIO-ENTREGA-BLOCO-B4.md`](./11-RELATORIO-ENTREGA-BLOCO-B4.md) · [`12-RELATORIO-ENTREGA-BLOCO-B5.md`](./12-RELATORIO-ENTREGA-BLOCO-B5.md) · [`13-RELATORIO-ENTREGA-BLOCO-B6.md`](./13-RELATORIO-ENTREGA-BLOCO-B6.md) · [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md)
 
@@ -124,7 +124,7 @@
 ---
 
 ### Bloco `B7` — Hardening Final, Verificação Integrada, Regressão Completa e Relatório de Transição Externa
-- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA NO AMBIENTE ISOLADO (aguardando sincronização manual do fundador para o repositório oficial)** *(ver [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md) e [`../entrega-etapa-2b/`](../entrega-etapa-2b/00-RESUMO-EXECUTIVO-ENTREGA-ETAPA-2B.md))*.
+- **Status de execução e rastreabilidade:** **CONSTRUÇÃO ISOLADA CONCLUÍDA E SINCRONIZADA NO GITHUB NO COMMIT `ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2` (`ac6bbdb`)** *(ver [`14-RELATORIO-ENTREGA-BLOCO-B7.md`](./14-RELATORIO-ENTREGA-BLOCO-B7.md) e [`../entrega-etapa-2b/`](../entrega-etapa-2b/00-RESUMO-EXECUTIVO-ENTREGA-ETAPA-2B.md))*.
   - Resultados verificados no ambiente isolado: **99/99 testes (`19/19` arquivos em `npm run test:all`, cobrindo integralmente os 8 critérios obrigatórios em `tests/stage2b/07-b7-final-hardening-and-acceptance.test.ts`), `tsc --noEmit`, `vite build`, e `next typegen` + `tsc` + `next build` para `apps/web-public` e `apps/admin-web` aprovados**.
   - Ressalvas externas preservadas: binário `deno` ausente (`DENO_NOT_FOUND`), `Stage2Db` em `PGlite` isolado, sem CI externo/GitHub Actions e sem Supabase Cloud/GoTrue/OAuth reais neste container.
 - **Escopo de implementação:**

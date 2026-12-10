@@ -13,7 +13,8 @@
     "test:stage1": "vitest run tests/stage1/",
     "test:stage2": "vitest run tests/stage2/",
     "test:stage2b": "vitest run tests/stage2b/",
-    "test:all": "vitest run tests/stage1/ tests/stage2/ tests/stage2b/"
+    "test:stage3": "vitest run tests/stage3/",
+    "test:all": "vitest run tests/stage1/ tests/stage2/ tests/stage2b/ tests/stage3/"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
