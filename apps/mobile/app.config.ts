@@ -17,12 +17,17 @@ export interface ExpoAppConfigBlueprint {
   scheme: string;
   version: string;
   orientation: 'portrait';
+  newArchEnabled: boolean;
   platforms: readonly ['ios', 'android'];
+  plugins: ReadonlyArray<string | readonly [string, Record<string, string>]>;
   ios: {
     supportsTablet: boolean;
+    bundleIdentifier: string;
     associatedDomains: readonly string[];
   };
   android: {
+    package: string;
+    permissions: readonly string[];
     intentFilters: ReadonlyArray<{
       action: 'VIEW';
       autoVerify: true;
@@ -37,6 +42,7 @@ export interface ExpoAppConfigBlueprint {
   extra: {
     stage: 'stage3_isolated_foundation';
     canonicalPublicOrigin: string;
+    apiBaseOrigin: string;
     videoModulesEnabled: false;
     financialModulesEnabled: false;
     adSdkEnabled: false;
@@ -49,12 +55,27 @@ export const expoAppConfig: ExpoAppConfigBlueprint = {
   scheme: EXPO_CUSTOM_SCHEME,
   version: '1.0.0',
   orientation: 'portrait',
+  newArchEnabled: true,
   platforms: ['ios', 'android'],
+  plugins: [
+    [
+      'expo-camera',
+      {
+        cameraPermission:
+          'Permitir que o ARKA EX use a câmera para ler QR Codes oficiais de igrejas.',
+      },
+    ],
+    'expo-notifications',
+    'expo-secure-store',
+  ],
   ios: {
     supportsTablet: true,
+    bundleIdentifier: 'br.com.arkaex.app',
     associatedDomains: [`applinks:${EXPO_CANONICAL_PUBLIC_HOST}`],
   },
   android: {
+    package: 'br.com.arkaex.app',
+    permissions: ['CAMERA', 'POST_NOTIFICATIONS'],
     intentFilters: [
       {
         action: 'VIEW',
@@ -71,6 +92,7 @@ export const expoAppConfig: ExpoAppConfigBlueprint = {
   extra: {
     stage: 'stage3_isolated_foundation',
     canonicalPublicOrigin: EXPO_CANONICAL_PUBLIC_ORIGIN,
+    apiBaseOrigin: EXPO_CANONICAL_PUBLIC_ORIGIN,
     videoModulesEnabled: false,
     financialModulesEnabled: false,
     adSdkEnabled: false,
@@ -78,3 +100,4 @@ export const expoAppConfig: ExpoAppConfigBlueprint = {
 };
 
 export default expoAppConfig;
+

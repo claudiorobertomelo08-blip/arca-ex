@@ -77,6 +77,7 @@ export interface AuthConsumerAdapter {
   signupWithEmail(input: ConsumerSignupInput): Promise<ConsumerAuthResult>;
   confirmEmailVerification(input: {
     verificationCode: string;
+    targetCapability?: 'web_consumer' | 'mobile';
     nowMs?: number;
   }): Promise<ConsumerAuthResult>;
   loginWithEmail(input: ConsumerLoginInput): Promise<ConsumerAuthResult>;
@@ -168,15 +169,22 @@ export async function issueConsumerSessionJwt(
   config: Stage2RuntimeConfig,
   nowMs: number,
   ttlSeconds: number = 3600,
+  targetCapability: 'web_consumer' | 'mobile' = 'web_consumer',
 ): Promise<{ accessToken: string; expiresInSeconds: number }> {
+  const safeCapability: 'web_consumer' | 'mobile' =
+    targetCapability === 'mobile' ? 'mobile' : 'web_consumer';
+  const aud =
+    safeCapability === 'mobile'
+      ? (config.jwtConfig.mobileAudience ?? 'arka_mobile')
+      : (config.jwtConfig.webConsumerAudience ?? 'arka_web_consumer');
   const nowSeconds = Math.floor(nowMs / 1000);
   const accessToken = await signHs256Jwt(
     {
       sub: accountId,
       iss: config.jwtConfig.issuer,
-      aud: config.jwtConfig.webConsumerAudience ?? 'arka_web_consumer',
+      aud,
       exp: nowSeconds + ttlSeconds,
-      capability: 'web_consumer',
+      capability: safeCapability,
       aal: 'aal1',
       email_verified: emailVerified,
     },
@@ -577,7 +585,8 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    const jwt = await issueConsumerSessionJwt(userId, true, this.config, nowMs);
+    const targetCapability = input.targetCapability === 'mobile' ? 'mobile' : 'web_consumer';
+    const jwt = await issueConsumerSessionJwt(userId, true, this.config, nowMs, 3600, targetCapability);
     return {
       ok: true,
       status: 201,
@@ -594,6 +603,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
 
   public async confirmEmailVerification(input: {
     verificationCode: string;
+    targetCapability?: 'web_consumer' | 'mobile';
     nowMs?: number;
   }): Promise<ConsumerAuthResult> {
     const nowMs = input.nowMs ?? Date.now();
@@ -659,7 +669,8 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    const jwt = await issueConsumerSessionJwt(updated.id, true, this.config, nowMs);
+    const targetCapability = input.targetCapability === 'mobile' ? 'mobile' : 'web_consumer';
+    const jwt = await issueConsumerSessionJwt(updated.id, true, this.config, nowMs, 3600, targetCapability);
     return {
       ok: true,
       status: 200,
@@ -812,7 +823,8 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       };
     }
 
-    const jwt = await issueConsumerSessionJwt(row.id, true, this.config, nowMs);
+    const targetCapability = input.targetCapability === 'mobile' ? 'mobile' : 'web_consumer';
+    const jwt = await issueConsumerSessionJwt(row.id, true, this.config, nowMs, 3600, targetCapability);
     await writeSafeConsumerAudit(this.db, {
       actorAccountId: row.id,
       eventType: 'auth_consumer_login_succeeded',
@@ -821,7 +833,7 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       outcome: 'allowed',
       metadata: {
         provider: 'email',
-        capability: 'web_consumer',
+        capability: targetCapability,
         memberships_created: 0,
       },
     });
@@ -917,7 +929,15 @@ export class IsolatedPgliteAuthConsumerAdapter implements AuthConsumerAdapter {
       return converged.result;
     }
 
-    const jwt = await issueConsumerSessionJwt(converged.account.id, true, this.config, nowMs);
+    const targetCapability = input.targetCapability === 'mobile' ? 'mobile' : 'web_consumer';
+    const jwt = await issueConsumerSessionJwt(
+      converged.account.id,
+      true,
+      this.config,
+      nowMs,
+      3600,
+      targetCapability,
+    );
     return {
       ok: true,
       status: 200,
@@ -1187,6 +1207,7 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
   public async exchangeOAuthCodeAndVerify(params: {
     code: string;
     codeVerifier: string;
+    targetCapability?: 'web_consumer' | 'mobile';
     db?: Stage2Db;
     config?: Stage2RuntimeConfig;
     nowMs?: number;
@@ -1409,13 +1430,14 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       return converged.result;
     }
 
-    // Step 4: Issue ARKA internal web_consumer session JWT (NEVER raw external GoTrue token)
+    // Step 4: Issue ARKA internal consumer/mobile session JWT (NEVER raw external GoTrue token)
     const internalJwt = await issueConsumerSessionJwt(
       converged.account.id,
       true,
       effectiveConfig,
       nowMs,
       tokenJson.expires_in ?? 3600,
+      params.targetCapability === 'mobile' ? 'mobile' : 'web_consumer',
     );
 
     return {
@@ -1793,6 +1815,7 @@ export class SupabaseGoTrueAuthConsumerAdapter implements AuthConsumerAdapter {
       this.config,
       nowMs,
       json.expires_in ?? 3600,
+      input.targetCapability === 'mobile' ? 'mobile' : 'web_consumer',
     );
 
     return {

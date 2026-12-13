@@ -16,7 +16,7 @@ import {
 import { getSharedStage2Db } from './src/server/stage2/db.ts';
 import { handleStage2AdminRequest } from './src/server/stage2/router.ts';
 import { resolveConsumerAuthRuntime } from './src/server/stage2b/authConsumerAdapter.ts';
-import { handleStage2bRequest } from './src/server/stage2b/router.ts';
+import { handleStage3MobileRequest } from './src/server/stage3/router.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -118,14 +118,16 @@ export async function createStage2App(): Promise<express.Express> {
     try {
       const webReq = await toWebRequest(req);
       const reqPathname = new URL(webReq.url).pathname;
-      const isStage2bPath =
+      const isConsumerOrMobilePath =
         reqPathname === '/api/invites' ||
         reqPathname.startsWith('/api/invites/') ||
         reqPathname.startsWith('/api/churches/') ||
+        reqPathname.startsWith('/api/consumer/') ||
+        reqPathname.startsWith('/api/stage3/') ||
         reqPathname.startsWith('/api/auth/consumer/');
 
       let webRes: Response;
-      if (isStage2bPath) {
+      if (isConsumerOrMobilePath) {
         const consumerRuntime = resolveConsumerAuthRuntime();
         if (consumerRuntime.sandboxForbiddenInProduction) {
           res.status(503).json({
@@ -134,7 +136,7 @@ export async function createStage2App(): Promise<express.Express> {
           });
           return;
         }
-        webRes = await handleStage2bRequest(webReq, {
+        webRes = await handleStage3MobileRequest(webReq, {
           db,
           rateLimiter,
           nonceStore,

@@ -477,12 +477,344 @@ export async function handleStage3ConsumerRoutes(
     );
   }
 
+  // 2B. Public Verified Church Detail & Non-Video Notices (GET /api/stage3/churches/:slugOrId)
+  const churchDetailMatch = /^\/api\/stage3\/churches\/([^/]+)$/.exec(pathname);
+  if (churchDetailMatch) {
+    if (method !== 'GET') {
+      return jsonNoStoreResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET' }, true);
+    }
+
+    const slugOrId = decodeURIComponent(churchDetailMatch[1]).trim().toLowerCase();
+    const isUuid = UUID_REGEX.test(slugOrId);
+
+    let viewerClaims: VerifiedSessionClaims | null = null;
+    try {
+      viewerClaims = await resolveOptionalConsumerClaims(req, ctx);
+    } catch {
+      viewerClaims = null;
+    }
+
+    const churchRows = await ctx.db.asAnon((q) =>
+      q<{
+        id: string;
+        slug: string;
+        name: string;
+        denomination: string | null;
+        bio: string | null;
+        logo_url: string | null;
+        cover_url: string | null;
+        address_line: string | null;
+        city: string | null;
+        state_uf: string | null;
+        country: string;
+        service_schedules: unknown[];
+        public_contacts: Record<string, unknown>;
+        official_links: unknown[];
+        accepting_memberships: boolean;
+        verification_status: 'verified';
+      }>(
+        isUuid
+          ? `SELECT id::text, slug, name, denomination, bio, logo_url, cover_url,
+                    address_line, city, state_uf, country, service_schedules,
+                    public_contacts, official_links, accepting_memberships, verification_status::text
+             FROM public.public_churches_directory_view
+             WHERE id = $1::uuid AND verification_status = 'verified'
+             LIMIT 1`
+          : `SELECT id::text, slug, name, denomination, bio, logo_url, cover_url,
+                    address_line, city, state_uf, country, service_schedules,
+                    public_contacts, official_links, accepting_memberships, verification_status::text
+             FROM public.public_churches_directory_view
+             WHERE slug = $1::text AND verification_status = 'verified'
+             LIMIT 1`,
+        [slugOrId],
+      ),
+    );
+    const church = churchRows[0];
+    if (!church) {
+      return jsonNoStoreResponse({ error: 'CHURCH_NOT_FOUND_OR_UNVERIFIED' }, 404, {}, true);
+    }
+
+    const contents = await ctx.db.asAnon((q) =>
+      q<{
+        id: string;
+        content_type: string;
+        title: string;
+        body: string | null;
+        published_at: string | null;
+        updated_at: string;
+      }>(
+        `SELECT id::text, content_type::text, title, body, published_at::text, updated_at::text
+         FROM public.church_contents
+         WHERE church_id = $1::uuid
+           AND content_type::text IN ('text', 'notice', 'photo', 'gallery')
+         ORDER BY published_at DESC NULLS LAST, updated_at DESC
+         LIMIT 25`,
+        [church.id],
+      ),
+    );
+
+    let viewerFollowing = false;
+    let membershipStatus: string | null = null;
+    if (viewerClaims) {
+      const viewerState = await ctx.db.asAuthenticatedRls(viewerClaims, async (q) => {
+        const followRows = await q<{ exists_flag: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM public.follows
+             WHERE follower_account_id = auth.uid()
+               AND target_type = 'church'
+               AND target_church_id = $1::uuid
+           ) AS exists_flag`,
+          [church.id],
+        );
+        const memRows = await q<{ status: string }>(
+          `SELECT status::text
+           FROM public.church_memberships
+           WHERE account_id = auth.uid()
+             AND church_id = $1::uuid
+             AND deleted_at IS NULL
+           ORDER BY updated_at DESC
+           LIMIT 1`,
+          [church.id],
+        );
+        return {
+          viewerFollowing: followRows[0]?.exists_flag === true,
+          membershipStatus: memRows[0]?.status ?? null,
+        };
+      });
+      viewerFollowing = viewerState.viewerFollowing;
+      membershipStatus = viewerState.membershipStatus;
+    }
+
+    return jsonNoStoreResponse(
+      {
+        church: {
+          id: church.id,
+          slug: church.slug,
+          name: church.name,
+          denomination: church.denomination,
+          bio: church.bio,
+          logoUrl: church.logo_url,
+          coverUrl: church.cover_url,
+          addressLine: church.address_line,
+          city: church.city,
+          stateUf: church.state_uf,
+          country: church.country,
+          serviceSchedules: church.service_schedules ?? [],
+          publicContacts: church.public_contacts ?? {},
+          officialLinks: church.official_links ?? [],
+          acceptingMemberships: church.accepting_memberships,
+          verificationStatus: church.verification_status,
+        },
+        contents: contents.map((c) => ({
+          id: c.id,
+          contentType: c.content_type,
+          title: c.title,
+          body: c.body,
+          publishedAt: c.published_at,
+          updatedAt: c.updated_at,
+        })),
+        viewerFollowing,
+        membershipStatus,
+      },
+      200,
+      {},
+      true,
+    );
+  }
+
   // All remaining Stage 3 routes require an authenticated active consumer ('mobile' or 'web_consumer')
   const authResult = await requireActiveConsumer(req, ctx);
   if (!authResult.ok) {
     return authResult.response;
   }
   const { claims } = authResult;
+
+  // 2C. Account & Optional Public Profile (GET/PUT /api/stage3/account/profile)
+  if (pathname === '/api/stage3/account/profile') {
+    if (method === 'GET') {
+      const profileRows = await ctx.db.asAuthenticatedRls(claims, (q) =>
+        q<{
+          id: string;
+          person_ref: string;
+          status: string;
+          auth_providers: Array<'email' | 'google'>;
+          display_name: string | null;
+          bio: string | null;
+          avatar_url: string | null;
+          public_contact_email: string | null;
+          public_whatsapp: string | null;
+        }>(
+          `SELECT a.id::text, a.person_ref::text, a.status::text, a.auth_providers,
+                  pp.display_name, pp.bio, pp.avatar_url, pp.public_contact_email, pp.public_whatsapp
+           FROM public.accounts a
+           LEFT JOIN public.public_profiles pp ON pp.account_id = a.id
+           WHERE a.id = auth.uid()
+           LIMIT 1`,
+        ),
+      );
+      const row = profileRows[0];
+      if (!row) {
+        return jsonNoStoreResponse({ error: 'ACCOUNT_NOT_FOUND' }, 404, {}, true);
+      }
+      const emailRows = await ctx.db.asService((q) =>
+        q<{ auth_email: string }>(
+          `SELECT auth_email FROM public.accounts WHERE id = $1::uuid LIMIT 1`,
+          [claims.sub],
+        ),
+      );
+      return jsonNoStoreResponse(
+        {
+          profile: {
+            id: row.id,
+            personRef: row.person_ref,
+            email: emailRows[0]?.auth_email ?? '',
+            status: row.status,
+            authProviders: row.auth_providers,
+            displayName: row.display_name ?? 'Membro ARKA EX',
+            bio: row.bio,
+            avatarUrl: row.avatar_url,
+            publicContactEmail: row.public_contact_email,
+            publicWhatsapp: row.public_whatsapp,
+          },
+        },
+        200,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    if (method === 'PUT') {
+      const rl = ctx.rateLimiter.check(
+        'edge_app_mutations',
+        `s3_prof:${getClientKey(req, claims.sub)}`,
+        ctx.nowMs,
+      );
+      if (!rl.allowed) {
+        return rateLimit429Response(rl, { 'Referrer-Policy': 'no-referrer' });
+      }
+
+      const body = (await req.json().catch(() => ({}))) as {
+        displayName?: unknown;
+        bio?: unknown;
+        avatarUrl?: unknown;
+        publicContactEmail?: unknown;
+        publicWhatsapp?: unknown;
+      };
+      const displayName = typeof body.displayName === 'string' ? body.displayName.trim().slice(0, 120) : '';
+      if (displayName.length < 2) {
+        return jsonNoStoreResponse({ error: 'INVALID_DISPLAY_NAME' }, 400, {}, true);
+      }
+      const bio = typeof body.bio === 'string' && body.bio.trim() ? body.bio.trim().slice(0, 500) : null;
+      const avatarUrl =
+        typeof body.avatarUrl === 'string' && body.avatarUrl.trim() ? body.avatarUrl.trim().slice(0, 300) : null;
+      const publicContactEmail =
+        typeof body.publicContactEmail === 'string' && body.publicContactEmail.trim()
+          ? body.publicContactEmail.trim().slice(0, 160)
+          : null;
+      const publicWhatsapp =
+        typeof body.publicWhatsapp === 'string' && body.publicWhatsapp.trim()
+          ? body.publicWhatsapp.trim().slice(0, 40)
+          : null;
+
+      await ctx.db.asAuthenticatedRls(claims, (q) =>
+        q(
+          `UPDATE public.public_profiles
+           SET display_name = $1,
+               bio = $2,
+               avatar_url = $3,
+               public_contact_email = $4,
+               public_whatsapp = $5
+           WHERE account_id = auth.uid()`,
+          [displayName, bio, avatarUrl, publicContactEmail, publicWhatsapp],
+        ),
+      );
+
+      const refreshed = await ctx.db.asAuthenticatedRls(claims, (q) =>
+        q<{
+          id: string;
+          person_ref: string;
+          status: string;
+          auth_providers: Array<'email' | 'google'>;
+          display_name: string | null;
+          bio: string | null;
+          avatar_url: string | null;
+          public_contact_email: string | null;
+          public_whatsapp: string | null;
+        }>(
+          `SELECT a.id::text, a.person_ref::text, a.status::text, a.auth_providers,
+                  pp.display_name, pp.bio, pp.avatar_url, pp.public_contact_email, pp.public_whatsapp
+           FROM public.accounts a
+           LEFT JOIN public.public_profiles pp ON pp.account_id = a.id
+           WHERE a.id = auth.uid()
+           LIMIT 1`,
+        ),
+      );
+      const emailRows = await ctx.db.asService((q) =>
+        q<{ auth_email: string }>(
+          `SELECT auth_email FROM public.accounts WHERE id = $1::uuid LIMIT 1`,
+          [claims.sub],
+        ),
+      );
+      const row = refreshed[0];
+      return jsonNoStoreResponse(
+        {
+          profile: {
+            id: row.id,
+            personRef: row.person_ref,
+            email: emailRows[0]?.auth_email ?? '',
+            status: row.status,
+            authProviders: row.auth_providers,
+            displayName: row.display_name ?? displayName,
+            bio: row.bio,
+            avatarUrl: row.avatar_url,
+            publicContactEmail: row.public_contact_email,
+            publicWhatsapp: row.public_whatsapp,
+          },
+        },
+        200,
+        { 'X-Robots-Tag': 'noindex, nofollow' },
+        true,
+      );
+    }
+
+    return jsonNoStoreResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'GET, PUT' }, true);
+  }
+
+  // 2D. LGPD Account Closure (OBS-24 — POST /api/stage3/account/close)
+  if (pathname === '/api/stage3/account/close') {
+    if (method !== 'POST') {
+      return jsonNoStoreResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'POST' }, true);
+    }
+
+    const body = (await req.json().catch(() => ({}))) as { reason?: unknown; confirm?: unknown };
+    if (body.confirm !== true) {
+      return jsonNoStoreResponse(
+        {
+          error: 'EXPLICIT_CONFIRMATION_REQUIRED',
+          message: 'Confirme explicitamente o encerramento definitivo da sua conta.',
+        },
+        400,
+        {},
+        true,
+      );
+    }
+
+    const reason =
+      typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 240)
+        : 'user_requested_lgpd_closure';
+
+    await ctx.db.asAuthenticatedRls(claims, (q) =>
+      q(`SELECT public.close_my_account($1::text)`, [reason]),
+    );
+
+    return jsonNoStoreResponse(
+      { ok: true, status: 'closed', message: 'Conta encerrada conforme LGPD (OBS-24).' },
+      200,
+      { 'X-Robots-Tag': 'noindex, nofollow' },
+      true,
+    );
+  }
 
   // 3. Manual Membership Request (non-QR organic discovery -> pending)
   const manualMemMatch = /^\/api\/stage3\/churches\/([^/]+)\/membership-requests$/.exec(pathname);

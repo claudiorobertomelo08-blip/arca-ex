@@ -165,12 +165,14 @@ export interface ConsumerSignupInput {
   password: string;
   displayName?: string;
   requireEmailVerification?: boolean;
+  targetCapability?: 'web_consumer' | 'mobile';
   nowMs?: number;
 }
 
 export interface ConsumerLoginInput {
   email: string;
   password: string;
+  targetCapability?: 'web_consumer' | 'mobile';
   nowMs?: number;
 }
 
@@ -179,6 +181,7 @@ export interface ConsumerOAuthInput {
   emailVerified: boolean;
   providerSubject: string;
   displayName?: string;
+  targetCapability?: 'web_consumer' | 'mobile';
   nowMs?: number;
 }
 

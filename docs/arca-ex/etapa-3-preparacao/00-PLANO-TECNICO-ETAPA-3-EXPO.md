@@ -1,9 +1,9 @@
 # ARKA EX — Planejamento Técnico da Etapa 3 (Aplicativo Nativo Expo Android/iOS)
 
-**Status:** **ETAPA 3 INICIADA NO AMBIENTE ISOLADO (Planejamento técnico + fundação/contratos isolados sem infraestrutura externa)**  
+**Status:** **ETAPA 3 CONSTRUÍDA NO AMBIENTE ISOLADO (App Expo completo + Contratos/Telas/Testes Locais; aguardando sincronização GitHub, EAS Build `.apk` externo e homologação em aparelho)**  
 **Base Sincronizada Preservada:** Etapa 2B consolidada e sincronizada no commit **`ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`** (`B1`..`B7` intactos).  
 **Origem Canônica Temporária de QR Codes Preservada:** **`https://arkaex.com.br`** (com proteção HTTPS/Host spoofing).  
-**Referências Oficiais:** [`03-ESCOPO-V1-CATEGORIA-A.md`](../03-ESCOPO-V1-CATEGORIA-A.md) · [`07-ARQUITETURA-ENXUTA-ARCA-EX.md`](../07-ARQUITETURA-ENXUTA-ARCA-EX.md) · [`08-PLANO-CONSTRUCAO-ETAPAS.md`](../08-PLANO-CONSTRUCAO-ETAPAS.md) · [`ADR-001 Rev.1`](../adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) · [`ADR-002 Rev.1`](../adrs/ADR-002-REV1-D02-vinculo-automatico-convite-rls.md) · [`ADR-003`](../adrs/ADR-003-D03-moderacao-denuncias-v1.md) · [`ADR-004`](../adrs/ADR-004-D04-contagens-e-metricas-v1.md).
+**Referências Oficiais:** [`03-ESCOPO-V1-CATEGORIA-A.md`](../03-ESCOPO-V1-CATEGORIA-A.md) · [`07-ARQUITETURA-ENXUTA-ARCA-EX.md`](../07-ARQUITETURA-ENXUTA-ARCA-EX.md) · [`08-PLANO-CONSTRUCAO-ETAPAS.md`](../08-PLANO-CONSTRUCAO-ETAPAS.md) · [`01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md`](./01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md) · [`ADR-001 Rev.1`](../adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) · [`ADR-002 Rev.1`](../adrs/ADR-002-REV1-D02-vinculo-automatico-convite-rls.md) · [`ADR-003`](../adrs/ADR-003-D03-moderacao-denuncias-v1.md) · [`ADR-004`](../adrs/ADR-004-D04-contagens-e-metricas-v1.md).
 
 ---
 
@@ -13,15 +13,20 @@ O aplicativo oficial de usuário final e visitante para Android e iOS será estr
 
 ```text
 apps/mobile/
-├── app.config.ts                # Config Expo (scheme 'arkaex', Universal/App Links arkaex.com.br, zero billing/ad SDKs)
+├── app.config.ts                # Config Expo SDK 52 (br.com.arkaex.app, plugins Camera/Notifications/SecureStore, Universal/App Links arkaex.com.br)
+├── eas.json                     # Perfis internos Android APK (development e preview; zero publicação em loja)
+├── package.json                 # Dependências Expo/RN estritamente pré-mídia (zero vídeo, ads, cobrança ou IA)
+├── App.tsx                      # Shell nativo, restauração de sessão SecureStore, listener Linking e navegação 4 abas
 └── src/
-    ├── types/stage3.ts          # Contratos fortemente tipados Expo <-> Backend (reaproveitando stage2b.ts + stage3.ts)
+    ├── theme/tokens.ts          # Tokens visuais oficiais ARKA EX e ergonomia touch (48dp)
+    ├── components/              # Primitivas de toque (UiPrimitives.tsx) + barra inferior (BottomTabBar.tsx)
     ├── core/
     │   ├── deepLinkParser.ts    # Parser estrito Universal/App Links + QR (#c=...) + origem preservada https://arkaex.com.br
     │   ├── ephemeralCache.ts    # Cache efêmero em memória sem PII privado/financeiro/segredos + purge total no logout
-    │   └── mobileClient.ts      # Cliente HTTP Bearer ('mobile') + header 'x-church-context' (ADR-002) + 403/429 handling
-    └── screens/
-        └── blueprint.ts         # Mapa de navegação e máquinas de estado de telas (Visitante, Fiel, Artista, Gestor)
+    │   ├── mobileClient.ts      # Cliente HTTP Bearer ('mobile') + Auth, Perfil/LGPD, Igreja, 14 Elos, Artista e Segurança
+    │   ├── permissions.ts       # Permissões nativas de câmera e notificações
+    │   └── sessionStorage.ts    # Persistência isolada via expo-secure-store (apenas JWT e contexto ativo)
+    └── screens/                 # 9 telas nativas completas (Explorar, Igreja, Artista, Auth, Scanner QR, Minha Igreja, Gestão 14 Elos, Espaço Artístico, Conta/Segurança/LGPD) + blueprint.ts
 ```
 
 ### Princípios Arquiteturais Inegociáveis na Etapa 3
@@ -40,25 +45,26 @@ O App Expo (`capability = 'mobile'`) consome **diretamente sem alteração retro
 | **Gestão Institucional (`D2B-03`/`D2B-05`)** | `GET/PATCH/POST /api/churches/:churchId/*` (`churchManagementHandlers.ts`) | Gestor autorizado (`14 elos` + `x-church-context`) administra dados públicos, membros, cargos/ministérios/unidades, avisos não-vídeo, orações e QR Codes da própria igreja |
 | **Hub do Fiel & Contexto `ADR-002`** | `GET /api/consumer/account-hub`, `POST/DELETE /api/consumer/follows`, `POST /api/consumer/churches/:churchId/prayers`, `POST /api/consumer/churches/:churchId/leave` | Lista vínculos, troca igreja ativa com checagem em tempo real no Postgres, envia orações (`OBS-03` vínculo `active` obrigatório) e encerra vínculo (`ended_by_user`) |
 | **Convites QR & Confirmação Expressa** | `POST /api/invites/resolve`, `POST /api/invites/accept`, `POST /api/churches/:churchId/invites/*`, `POST /api/churches/:churchId/invites/qr` | Leitura de `/i/<church_uuid>#c=<code>`, resolução neutra e aceite exclusivamente mediante tela explícita de confirmação (`expressConfirmed: true`), zero vínculo silencioso e zero cargos automáticos |
-| **Autenticação Consumidor & `OBS-38`** | `POST /api/auth/consumer/*` + `ARKA_CONSUMER_AUTH_MODE` (`supabase_gotrue` em produção / `isolated_pglite` apenas em sandbox) | Convergência `1:1` para `accounts.person_ref` (E-mail + Google OAuth PKCE sem senha paralela em conta Google) |
+| **Autenticação Consumidor & `OBS-38`** | `POST /api/auth/consumer/*` (`clientChannel: 'mobile'`) + `ARKA_CONSUMER_AUTH_MODE` | Emissão de Bearer JWT (`capability = 'mobile'`, `aud = 'arka_mobile'`), convergência `1:1` para `accounts.person_ref` (E-mail + Google OAuth PKCE sem senha paralela em conta Google) |
 | **Universal / App Links (`/.well-known/*`)** | `/.well-known/apple-app-site-association` e `/.well-known/assetlinks.json` (`apps/web-public`) | Já preparados em `404` seguro até provisionamento dos IDs iOS/Android; cobrem `/igrejas/*`, `/i/*`, `/convite/*` e excluem `/admin/*`, `/soberano/*`, `/api/*` |
 | **Isolamento Soberano e Financeiro (`403`)** | `/api/sovereign/*`, `/api/admin/*`, `/api/financial/*` | Rejeição obrigatória `403 FORBIDDEN_CAPABILITY` para qualquer token `'mobile'` |
 
 ### Extensões Aditivas Exclusivas da Etapa 3 (`src/server/stage3/`)
 Para os requisitos novos da Etapa 3 previstos no escopo oficial (sem reabrir ou modificar `src/server/stage2b/`):
 1. **Busca Interna Determinística (`GET /api/stage3/search`):** filtros `Tudo` (`all`), `Músicas` (`musicas`), `Pregações` (`pregacoes`) e `Igrejas` (`igrejas`); **bloqueio explícito do filtro `"Orações"` (`OBS-20`)**; retorno restrito a igrejas `verified` e vitrines públicas de artistas ativos (`deleted_at IS NULL`), zero contagens `ADR-004`, zero PII privada de `accounts`, e bloqueio de busca de vídeos antes da Etapa 4.
-2. **Solicitação Manual de Vínculo (`POST /api/stage3/churches/:churchId/membership-requests`):** para entrada orgânica via busca sem QR Code, acionando `public.request_church_membership(...)` (`status = 'pending'`).
-3. **Seguir Artistas (`POST/DELETE /api/stage3/follows/artists/:artistId`):** complemento a `public.follows (target_type = 'artist')` respeitando `ADR-004` (booleano próprio apenas).
-4. **Meu Espaço Artístico Não-Vídeo (`GET/PUT /api/stage3/artist-space`, `POST/DELETE /api/stage3/artist-space/portfolio`, `POST /api/stage3/artist-space/qualification`, `GET /api/stage3/artists/:artistId`):** vitrine e portfólio (`photo`, `release`, `declarative_discography`, `external_link` — bloqueando vídeo com `403`), trava `OBS-10` bloqueando autopromoção de `operational_tier` / `verification_status` (`403`) e zero métricas `ADR-004`.
-5. **Bloqueio Pessoal (`GET/POST/DELETE /api/stage3/blocks`) e Denúncias Não-Vídeo (`GET/POST /api/stage3/reports`, `ADR-003`):** alvos restritos a `account`, `public_profile`, `church`, `artist_profile`, `church_content`, `artist_portfolio_item` (rejeitando `video`/`comment` com `403` antes da E4), zero auto-remoção (`auto_removed = false`), sigilo absoluto do denunciante e Rate Limit Fase 2C (`429`).
-6. **Central de Notificações Essenciais (`GET/PATCH /api/stage3/notifications`):** leitura e `opted_out` / `read_at` para eventos `membership_decided` e `prayer_response_received` (zero eventos de vídeo antes da E4).
+2. **Página Pública da Igreja & Solicitação Manual (`GET /api/stage3/churches/:slugOrId`, `POST /api/stage3/churches/:churchId/membership-requests`):** exibição apenas de igrejas `verified` e avisos não-vídeo, mais solicitação orgânica via busca (`status = 'pending'`).
+3. **Minha Conta, Perfil & Encerramento LGPD (`GET/PUT /api/stage3/account/profile`, `POST /api/stage3/account/close`):** edição de perfil opcional público e encerramento definitivo LGPD (`OBS-24`).
+4. **Seguir Artistas (`POST/DELETE /api/stage3/follows/artists/:artistId`):** complemento a `public.follows (target_type = 'artist')` respeitando `ADR-004` (booleano próprio apenas).
+5. **Meu Espaço Artístico Não-Vídeo (`GET/PUT /api/stage3/artist-space`, `POST /api/stage3/artist-space/portfolio`, `POST /api/stage3/artist-space/qualification`, `GET /api/stage3/artists/:artistId`):** vitrine e portfólio (`photo`, `release`, `declarative_discography`, `external_link` — bloqueando vídeo com `403`), trava `OBS-10` bloqueando autopromoção de `operational_tier` / `verification_status` (`403`) e zero métricas `ADR-004`.
+6. **Bloqueio Pessoal (`GET/POST/DELETE /api/stage3/blocks`) e Denúncias Não-Vídeo (`GET/POST /api/stage3/reports`, `ADR-003`):** alvos restritos a `account`, `public_profile`, `church`, `artist_profile`, `church_content`, `artist_portfolio_item` (rejeitando `video`/`comment` com `403` antes da E4), zero auto-remoção (`auto_removed = false`), sigilo absoluto do denunciante e Rate Limit Fase 2C (`429`).
+7. **Central de Notificações Essenciais (`GET/PATCH /api/stage3/notifications`):** leitura e `opted_out` / `read_at` para eventos `membership_decided` e `prayer_response_received` (zero eventos de vídeo antes da E4).
 
 ---
 
 ## 3. Autenticação, Contexto Institucional e Cadeia dos 14 Elos
 
 - **Identidade de Sessão (`Governança §8`):** JWT validado via `assertRouteCapability(claims, 'mobile' | 'mobile_or_web_consumer')` exigindo `capability = 'mobile'` e `aud = 'arka_mobile'` (emissão real via Supabase GoTrue em produção; proibido fallback silencioso para PGlite).
-- **Contexto Institucional em Tempo Real (`ADR-002`):** toda operação vinculada a uma igreja envia `x-church-context: <church_uuid>`. O backend executa via `db.asAuthenticatedRls(claims, ...)` checagem síncrona em `public.has_active_church_membership(...)` e `public.authorize_14_links(...)` derivando `auth.uid()` no servidor. Se o vínculo ou cargo for revogado, o próximo request do app falha imediatamente com `403` e o `MobileSessionManager` limpa o contexto ativo localmente.
+- **Contexto Institucional em Tempo Real (`ADR-002`):** toda operação vinculada a uma igreja envia `x-church-context: <church_uuid>`. O backend executa via `db.asAuthenticatedRls(claims, ...)` checagem síncrona em `public.has_active_church_membership(...)` e `public.authorize_14_links(...)` derivando `auth.uid()` no servidor. Se o vínculo ou cargo for revogado, o próximo request do app falha imediatamente com `403` e o `ArkaMobileClient` limpa o contexto ativo localmente.
 - **Privacidade & Cache Offline (`Governança §8`):** cache local no app armazena exclusivamente projeções não sensíveis com TTL curto e executa **expurgo integral síncrono no logout**, jamais persistindo códigos de convite (`#c=`), tokens financeiros, dados `pastoral_only` ou e-mails/telefones privados.
 
 ---
@@ -76,13 +82,13 @@ Para os requisitos novos da Etapa 3 previstos no escopo oficial (sem reabrir ou 
 
 ## 5. Escopo Isolado Construível/Testável Agora vs Dependências Externas
 
-| Categoria | Itens Construíveis e Testáveis Agora no Ambiente Isolado | Itens Dependentes de Infraestrutura / Validação Externa |
+| Categoria | Itens Construídos e Testados Agora no Ambiente Isolado | Itens Dependentes de Infraestrutura / Validação Externa |
 | :--- | :--- | :--- |
-| **Código & Contratos** | Blueprint Expo (`apps/mobile/`), parser de Deep Links/QR (`https://arkaex.com.br`), `EphemeralMobileCache` c/ wipe de logout, `ArkaMobileClient` (`mobile` + `x-church-context`), tipos `stage3.ts`, handlers `src/server/stage3/` (Busca, Artista `OBS-10`, Bloqueios, Denúncias `ADR-003`, Vínculo Manual, Notificações, Rate Limit Fase 2C) | Compilação nativa iOS/Android (`EAS Build`, Xcode/Gradle), testes em emulador/aparelho físico |
-| **Banco & Auth** | Suíte Vitest + `PGlite` (`tests/stage3/01-stage3-expo-contracts-and-isolation.test.ts` — 5/5 testes locais em ambiente isolado) exercitando os 14 elos, RLS real, `OBS-03`, `OBS-10`, `OBS-20`, `ADR-002/003/004` e paridade `mobile` | Supabase Cloud (`db push`), Supabase GoTrue + Google OAuth PKCE em mobile, tokens APNs/FCM reais |
+| **Aplicativo Expo & Telas** | 9 telas React Native reais (`apps/mobile/src/screens/`), `App.tsx`, `app.config.ts`, `eas.json` (`apk`), `package.json`, `sessionStorage.ts`, `permissions.ts`, `deepLinkParser.ts`, `EphemeralMobileCache` e `ArkaMobileClient` | Compilação binária `.apk` via `EAS Build` ou Android SDK/Gradle e instalação em aparelho físico Android para homologação |
+| **Banco & Auth** | Suítes Vitest + `PGlite` (`tests/stage3/01` e `tests/stage3/02`) exercitando Auth Mobile, Perfil/LGPD, Igreja Pública, 14 elos, RLS real, `OBS-03/10/20/24/38`, `ADR-002/003/004` e paridade `mobile` | Supabase Cloud (`db push`), Supabase GoTrue + Google OAuth PKCE em mobile, tokens APNs/FCM reais |
 | **Universal / App Links** | Contratos de rota `/.well-known/*` e validação unitária de parser/filters em `app.config.ts` | Assinatura de certificado Android (`SHA-256`) + Team/Bundle ID Apple (`ARKA_STAGE3_*`) em domínio HTTPS público |
 
-> **Fronteira de Sincronização e Ambiente:** Os arquivos e testes da Etapa 3 descritos acima foram construídos e validados exclusivamente neste **ambiente isolado de desenvolvimento** (ainda não sincronizados para o GitHub oficial, sem `EAS Build`, sem emulador nativo iOS/Android, sem deploy e sem conexão ao Supabase Cloud). A Etapa 2B (`B1`..`B7`) sincronizada no commit `ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2` e a origem temporária `https://arkaex.com.br` permanecem integralmente preservadas.
+> **Fronteira de Sincronização e Homologação:** Todo o código e testes desta entrega foram executados exclusivamente no ambiente isolado e **ainda aguardam sincronização para o GitHub oficial**. A Etapa 3 **não deve ser considerada homologada para loja** antes da compilação do `.apk` em ambiente Android/EAS externo e da execução do roteiro em aparelho físico descrito em [`01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md`](./01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md).
 
 ---
 

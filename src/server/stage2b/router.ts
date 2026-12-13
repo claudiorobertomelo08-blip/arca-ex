@@ -1454,9 +1454,11 @@ async function handleConsumerAuthRoute(
         { headers: { Allow: 'GET' } },
       );
     }
-    const token =
-      extractBearerToken(req) ??
-      readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME);
+    const bearer = extractBearerToken(req);
+    const cookieToken = !bearer
+      ? readCookieValue(req.headers.get('cookie'), ARK_CONSUMER_SESSION_COOKIE_NAME)
+      : null;
+    const token = bearer ?? cookieToken;
     if (!token) {
       return jsonConsumerAuthResponse({ authenticated: false }, 401);
     }
@@ -1470,7 +1472,8 @@ async function handleConsumerAuthRoute(
         'mobile_or_web_consumer',
         ctx.config.jwtConfig,
       );
-      if (!capCheck.allowed || claims.capability !== 'web_consumer') {
+      const invalidCookieCap = !bearer && Boolean(cookieToken) && claims.capability !== 'web_consumer';
+      if (!capCheck.allowed || invalidCookieCap) {
         return jsonConsumerAuthResponse(
           { authenticated: false, error: 'FORBIDDEN_CAPABILITY' },
           403,
@@ -1633,6 +1636,69 @@ async function handleConsumerAuthRoute(
     );
   }
 
+  const isMobileChannel = body.clientChannel === 'mobile';
+  const targetCapability: 'mobile' | 'web_consumer' = isMobileChannel ? 'mobile' : 'web_consumer';
+
+  if (pathname === '/api/auth/consumer/verify-email') {
+    if (authRuntime.mode !== 'isolated_pglite' || !authRuntime.sandboxAllowed) {
+      return jsonConsumerAuthResponse(
+        {
+          ok: false,
+          error: 'SANDBOX_VERIFY_FORBIDDEN_IN_PRODUCTION',
+          message: 'A confirmação simulada de e-mail é proibida fora do sandbox isolado.',
+        },
+        403,
+      );
+    }
+    const verificationCode =
+      typeof body.verificationCode === 'string' ? body.verificationCode.trim() : '';
+    if (!verificationCode) {
+      return jsonConsumerAuthResponse(
+        { ok: false, error: 'MISSING_VERIFICATION_CODE', message: 'Informe o código de verificação.' },
+        400,
+      );
+    }
+
+    const result = await adapter.confirmEmailVerification({
+      verificationCode,
+      targetCapability,
+      nowMs: ctx.nowMs,
+    });
+
+    const cookies: string[] = [];
+    if (!isMobileChannel && result.ok && result.accessToken) {
+      cookies.push(
+        buildNamedHttpOnlyCookie(
+          req,
+          url,
+          ARK_CONSUMER_SESSION_COOKIE_NAME,
+          result.accessToken,
+          result.expiresInSeconds ?? 3600,
+        ),
+      );
+    }
+
+    return jsonConsumerAuthResponse(
+      {
+        ok: result.ok,
+        mode: result.mode,
+        outcome: result.outcome,
+        message: result.message,
+        ...(result.error ? { error: result.error } : {}),
+        ...(result.account ? { account: result.account } : {}),
+        ...(isMobileChannel && result.ok && result.accessToken
+          ? {
+              accessToken: result.accessToken,
+              expiresInSeconds: result.expiresInSeconds ?? 3600,
+              capability: 'mobile',
+            }
+          : {}),
+      },
+      result.status,
+      { cookies },
+    );
+  }
+
   if (pathname === '/api/auth/consumer/signup') {
     const rl = ctx.rateLimiter.check('auth_signup', `signup:${getClientKey(req)}`, ctx.nowMs);
     if (!rl.allowed) {
@@ -1656,14 +1722,15 @@ async function handleConsumerAuthRoute(
       password: typeof body.password === 'string' ? body.password : '',
       displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
       requireEmailVerification: body.requireEmailVerification === true,
+      targetCapability,
       nowMs: ctx.nowMs,
     });
 
     const cookies: string[] = [];
-    if (originResolution.cookieHeader) {
+    if (!isMobileChannel && originResolution.cookieHeader) {
       cookies.push(originResolution.cookieHeader);
     }
-    if (result.ok && result.accessToken) {
+    if (!isMobileChannel && result.ok && result.accessToken) {
       cookies.push(
         buildNamedHttpOnlyCookie(
           req,
@@ -1683,6 +1750,13 @@ async function handleConsumerAuthRoute(
         message: result.message,
         ...(result.error ? { error: result.error } : {}),
         ...(result.account ? { account: result.account } : {}),
+        ...(isMobileChannel && result.ok && result.accessToken
+          ? {
+              accessToken: result.accessToken,
+              expiresInSeconds: result.expiresInSeconds ?? 3600,
+              capability: 'mobile',
+            }
+          : {}),
         ...(result.sandboxVerificationCode
           ? { sandboxVerificationCode: result.sandboxVerificationCode }
           : {}),
@@ -1715,14 +1789,15 @@ async function handleConsumerAuthRoute(
     const result = await adapter.loginWithEmail({
       email: typeof body.email === 'string' ? body.email : '',
       password: typeof body.password === 'string' ? body.password : '',
+      targetCapability,
       nowMs: ctx.nowMs,
     });
 
     const cookies: string[] = [];
-    if (originResolution.cookieHeader) {
+    if (!isMobileChannel && originResolution.cookieHeader) {
       cookies.push(originResolution.cookieHeader);
     }
-    if (result.ok && result.accessToken) {
+    if (!isMobileChannel && result.ok && result.accessToken) {
       cookies.push(
         buildNamedHttpOnlyCookie(
           req,
@@ -1742,6 +1817,13 @@ async function handleConsumerAuthRoute(
         message: result.message,
         ...(result.error ? { error: result.error } : {}),
         ...(result.account ? { account: result.account } : {}),
+        ...(isMobileChannel && result.ok && result.accessToken
+          ? {
+              accessToken: result.accessToken,
+              expiresInSeconds: result.expiresInSeconds ?? 3600,
+              capability: 'mobile',
+            }
+          : {}),
         callbackPath: result.ok ? '/auth/callback?flow=login' : null,
       },
       result.status,
@@ -1888,14 +1970,15 @@ async function handleConsumerAuthRoute(
       emailVerified: body.emailVerified === true,
       providerSubject: typeof body.providerSubject === 'string' ? body.providerSubject : '',
       displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      targetCapability,
       nowMs: ctx.nowMs,
     });
 
     const cookies: string[] = [];
-    if (originResolution.cookieHeader) {
+    if (!isMobileChannel && originResolution.cookieHeader) {
       cookies.push(originResolution.cookieHeader);
     }
-    if (result.ok && result.accessToken) {
+    if (!isMobileChannel && result.ok && result.accessToken) {
       cookies.push(
         buildNamedHttpOnlyCookie(
           req,
@@ -1916,6 +1999,13 @@ async function handleConsumerAuthRoute(
         sandboxSimulation: true,
         ...(result.error ? { error: result.error } : {}),
         ...(result.account ? { account: result.account } : {}),
+        ...(isMobileChannel && result.ok && result.accessToken
+          ? {
+              accessToken: result.accessToken,
+              expiresInSeconds: result.expiresInSeconds ?? 3600,
+              capability: 'mobile',
+            }
+          : {}),
         callbackPath: result.ok ? '/auth/callback?flow=google' : null,
       },
       result.status,

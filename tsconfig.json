@@ -24,5 +24,13 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "tests/deno"]
+  "exclude": [
+    "dist",
+    "tests/deno",
+    "apps/mobile/App.tsx",
+    "apps/mobile/src/screens/**/*.tsx",
+    "apps/mobile/src/components/**/*.tsx",
+    "apps/mobile/src/core/permissions.ts",
+    "apps/mobile/src/core/sessionStorage.ts"
+  ]
 }

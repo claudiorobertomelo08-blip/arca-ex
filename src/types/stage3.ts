@@ -125,3 +125,47 @@ export interface Stage3UserBlockDto {
   blockedDisplayName: string | null;
   createdAt: string;
 }
+
+export interface Stage3ChurchDetailDto {
+  church: {
+    id: string;
+    slug: string;
+    name: string;
+    denomination: string | null;
+    bio: string | null;
+    logoUrl: string | null;
+    coverUrl: string | null;
+    addressLine: string | null;
+    city: string | null;
+    stateUf: string | null;
+    country: string;
+    serviceSchedules: unknown[];
+    publicContacts: Record<string, unknown>;
+    officialLinks: unknown[];
+    acceptingMemberships: boolean;
+    verificationStatus: 'verified';
+  };
+  contents: Array<{
+    id: string;
+    contentType: string;
+    title: string;
+    body: string | null;
+    publishedAt: string | null;
+    updatedAt: string;
+  }>;
+  viewerFollowing: boolean;
+  membershipStatus: string | null;
+}
+
+export interface Stage3AccountProfileDto {
+  id: string;
+  personRef: string;
+  email: string;
+  status: string;
+  authProviders: Array<'email' | 'google'>;
+  displayName: string;
+  bio: string | null;
+  avatarUrl: string | null;
+  publicContactEmail: string | null;
+  publicWhatsapp: string | null;
+}
