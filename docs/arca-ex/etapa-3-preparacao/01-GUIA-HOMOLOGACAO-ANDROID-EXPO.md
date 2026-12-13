@@ -2,7 +2,7 @@
 
 **Objetivo:** Gerar e homologar uma versão instalável de desenvolvimento/prévia (`.apk` Android via Expo Application Services ou build local Android SDK) para validação em aparelho físico **antes de qualquer publicação em loja (Google Play / App Store)**.
 
-> **Transparência do Ambiente Isolado:** Este workspace entrega toda a configuração nativa (`apps/mobile/app.config.ts`, `apps/mobile/package.json`, `apps/mobile/eas.json`, `babel.config.js`, `metro.config.js`, telas nativas e SDK). Como o container de desenvolvimento isolado não possui `Android SDK`, `Java/Gradle`, `EAS CLI` nem emulador conectado, **nenhum binário `.apk` foi compilado aqui**.
+> **Transparência do Ambiente Isolado:** Este workspace entrega a configuração nativa completa (`apps/mobile/index.ts`, `apps/mobile/app.config.ts`, `apps/mobile/package.json` com `expo-asset`, `apps/mobile/eas.json`, `babel.config.js`, `metro.config.js`, telas nativas e SDK), com **`npm --prefix apps/mobile run typecheck` integral (sem exclusão de telas)** e **bundle Android Hermes exportado com sucesso (`npx expo export --platform android`)**. Como o container isolado não possui `Android SDK`, `Java/Gradle`, `EAS CLI`, emulador nem repositório `.git`, **nenhum binário `.apk` foi compilado aqui** e as alterações desta rodada aguardam sincronização externa para o GitHub.
 
 ---
 
@@ -17,7 +17,7 @@ Identificador configurado em `apps/mobile/app.config.ts`:
 - **Package Android:** `br.com.arkaex.app`
 - **Scheme:** `arkaex://`
 - **App Links (Android):** `https://arkaex.com.br/igrejas/`, `https://arkaex.com.br/i/`, `https://arkaex.com.br/convite/`
-- **Permissões declaradas:** `CAMERA` (leitura de QR Code) e `POST_NOTIFICATIONS` (notificações essenciais)
+- **Permissões declaradas:** `CAMERA` (leitura de QR Code, com `microphonePermission: false` e `recordAudioAndroid: false`) e `POST_NOTIFICATIONS` (notificações essenciais)
 
 ---
 

@@ -1,8 +1,8 @@
 # ARKA EX — Planejamento Técnico da Etapa 3 (Aplicativo Nativo Expo Android/iOS)
 
-**Status:** **ETAPA 3 CONSTRUÍDA NO AMBIENTE ISOLADO (App Expo completo + Contratos/Telas/Testes Locais; aguardando sincronização GitHub, EAS Build `.apk` externo e homologação em aparelho)**  
-**Base Sincronizada Preservada:** Etapa 2B consolidada e sincronizada no commit **`ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`** (`B1`..`B7` intactos).  
-**Origem Canônica Temporária de QR Codes Preservada:** **`https://arkaex.com.br`** (com proteção HTTPS/Host spoofing).  
+**Status:** **ETAPA 3 CONSTRUÍDA E VERIFICADA NO AMBIENTE ISOLADO (Roteadores Express/Next, 14 Elos/Portfólio, Typecheck integral sem exclusões, Bundle Android Hermes e 12/12 testes Stage 3; alterações desta rodada aguardando sincronização GitHub, build `.apk` externo e homologação em aparelho)**
+**Bases Sincronizadas Preservadas:** Etapa 2B consolidada no commit **`ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`** (`B1`..`B7` intactos); fundação inicial da Etapa 3 sincronizada nos commits **`0a42a433453ace0c4ee68798e588fe85aaad1e76`** e **`ff08d004e1b4249db632c99151216eb75bf695b8`**.
+**Origem Canônica Temporária de QR Codes Preservada:** **`https://arkaex.com.br`** (com proteção HTTPS/Host spoofing).
 **Referências Oficiais:** [`03-ESCOPO-V1-CATEGORIA-A.md`](../03-ESCOPO-V1-CATEGORIA-A.md) · [`07-ARQUITETURA-ENXUTA-ARCA-EX.md`](../07-ARQUITETURA-ENXUTA-ARCA-EX.md) · [`08-PLANO-CONSTRUCAO-ETAPAS.md`](../08-PLANO-CONSTRUCAO-ETAPAS.md) · [`01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md`](./01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md) · [`ADR-001 Rev.1`](../adrs/ADR-001-REV1-D01-tres-portas-entrada-v1.md) · [`ADR-002 Rev.1`](../adrs/ADR-002-REV1-D02-vinculo-automatico-convite-rls.md) · [`ADR-003`](../adrs/ADR-003-D03-moderacao-denuncias-v1.md) · [`ADR-004`](../adrs/ADR-004-D04-contagens-e-metricas-v1.md).
 
 ---
@@ -13,9 +13,11 @@ O aplicativo oficial de usuário final e visitante para Android e iOS será estr
 
 ```text
 apps/mobile/
-├── app.config.ts                # Config Expo SDK 52 (br.com.arkaex.app, plugins Camera/Notifications/SecureStore, Universal/App Links arkaex.com.br)
+├── index.ts                     # Ponto de entrada oficial Expo (`registerRootComponent(App)`)
+├── app.config.ts                # Config Expo SDK 52 (br.com.arkaex.app, Camera sem RECORD_AUDIO, Notifications, SecureStore, App Links arkaex.com.br)
 ├── eas.json                     # Perfis internos Android APK (development e preview; zero publicação em loja)
-├── package.json                 # Dependências Expo/RN estritamente pré-mídia (zero vídeo, ads, cobrança ou IA)
+├── package.json                 # Dependências Expo/RN estritamente pré-mídia (inclui expo-asset; zero vídeo, ads, cobrança ou IA)
+├── tsconfig.json                # Typecheck estrito integral de App.tsx, index.ts e todas as 9 telas sem exclusões
 ├── App.tsx                      # Shell nativo, restauração de sessão SecureStore, listener Linking e navegação 4 abas
 └── src/
     ├── theme/tokens.ts          # Tokens visuais oficiais ARKA EX e ergonomia touch (48dp)
@@ -23,10 +25,10 @@ apps/mobile/
     ├── core/
     │   ├── deepLinkParser.ts    # Parser estrito Universal/App Links + QR (#c=...) + origem preservada https://arkaex.com.br
     │   ├── ephemeralCache.ts    # Cache efêmero em memória sem PII privado/financeiro/segredos + purge total no logout
-    │   ├── mobileClient.ts      # Cliente HTTP Bearer ('mobile') + Auth, Perfil/LGPD, Igreja, 14 Elos, Artista e Segurança
+    │   ├── mobileClient.ts      # Cliente HTTP Bearer ('mobile') + Auth, Perfil/LGPD, Igreja, 14 Elos, QR SVG, Artista e Segurança
     │   ├── permissions.ts       # Permissões nativas de câmera e notificações
-    │   └── sessionStorage.ts    # Persistência isolada via expo-secure-store (apenas JWT e contexto ativo)
-    └── screens/                 # 9 telas nativas completas (Explorar, Igreja, Artista, Auth, Scanner QR, Minha Igreja, Gestão 14 Elos, Espaço Artístico, Conta/Segurança/LGPD) + blueprint.ts
+    │   └── sessionStorage.ts    # Persistência isolada via expo-secure-store + fallback volátil + bloqueio de segredo QR (#c=)
+    └── screens/                 # 9 telas nativas completas (Explorar, Igreja c/ horários/contatos/links, Artista, Auth, Scanner QR, Minha Igreja, Gestão 14 Elos/QR, Espaço Artístico c/ remoção, Conta/Segurança/LGPD) + blueprint.ts
 ```
 
 ### Princípios Arquiteturais Inegociáveis na Etapa 3
@@ -55,9 +57,10 @@ Para os requisitos novos da Etapa 3 previstos no escopo oficial (sem reabrir ou 
 2. **Página Pública da Igreja & Solicitação Manual (`GET /api/stage3/churches/:slugOrId`, `POST /api/stage3/churches/:churchId/membership-requests`):** exibição apenas de igrejas `verified` e avisos não-vídeo, mais solicitação orgânica via busca (`status = 'pending'`).
 3. **Minha Conta, Perfil & Encerramento LGPD (`GET/PUT /api/stage3/account/profile`, `POST /api/stage3/account/close`):** edição de perfil opcional público e encerramento definitivo LGPD (`OBS-24`).
 4. **Seguir Artistas (`POST/DELETE /api/stage3/follows/artists/:artistId`):** complemento a `public.follows (target_type = 'artist')` respeitando `ADR-004` (booleano próprio apenas).
-5. **Meu Espaço Artístico Não-Vídeo (`GET/PUT /api/stage3/artist-space`, `POST /api/stage3/artist-space/portfolio`, `POST /api/stage3/artist-space/qualification`, `GET /api/stage3/artists/:artistId`):** vitrine e portfólio (`photo`, `release`, `declarative_discography`, `external_link` — bloqueando vídeo com `403`), trava `OBS-10` bloqueando autopromoção de `operational_tier` / `verification_status` (`403`) e zero métricas `ADR-004`.
+5. **Meu Espaço Artístico Não-Vídeo (`GET/PUT /api/stage3/artist-space`, `POST /api/stage3/artist-space/portfolio`, `DELETE /api/stage3/artist-space/portfolio/:itemId`, `POST /api/stage3/artist-space/qualification`, `GET /api/stage3/artists/:artistId`):** vitrine, contato profissional declarativo e portfólio (`photo`, `release`, `declarative_discography`, `external_link` — bloqueando vídeo com `403`), soft delete próprio sob RLS, trava `OBS-10` bloqueando autopromoção de `operational_tier` / `verification_status` (`403`) e zero métricas `ADR-004`.
 6. **Bloqueio Pessoal (`GET/POST/DELETE /api/stage3/blocks`) e Denúncias Não-Vídeo (`GET/POST /api/stage3/reports`, `ADR-003`):** alvos restritos a `account`, `public_profile`, `church`, `artist_profile`, `church_content`, `artist_portfolio_item` (rejeitando `video`/`comment` com `403` antes da E4), zero auto-remoção (`auto_removed = false`), sigilo absoluto do denunciante e Rate Limit Fase 2C (`429`).
 7. **Central de Notificações Essenciais (`GET/PATCH /api/stage3/notifications`):** leitura e `opted_out` / `read_at` para eventos `membership_decided` e `prayer_response_received` (zero eventos de vídeo antes da E4).
+8. **Integração em Runtime HTTP + CSRF Origin (`server.ts`, `apps/web-public/src/app/api/[...path]/route.ts`, `apps/web-public/src/middleware.ts`):** ambos os adaptadores isolados roteiam `/api/stage3/*` via `handleStage3MobileRequest` com checagem `Origin` vs `Host` em mutações com cookie e cabeçalhos `no-referrer` / `no-store` / `noindex, nofollow`.
 
 ---
 
@@ -84,11 +87,11 @@ Para os requisitos novos da Etapa 3 previstos no escopo oficial (sem reabrir ou 
 
 | Categoria | Itens Construídos e Testados Agora no Ambiente Isolado | Itens Dependentes de Infraestrutura / Validação Externa |
 | :--- | :--- | :--- |
-| **Aplicativo Expo & Telas** | 9 telas React Native reais (`apps/mobile/src/screens/`), `App.tsx`, `app.config.ts`, `eas.json` (`apk`), `package.json`, `sessionStorage.ts`, `permissions.ts`, `deepLinkParser.ts`, `EphemeralMobileCache` e `ArkaMobileClient` | Compilação binária `.apk` via `EAS Build` ou Android SDK/Gradle e instalação em aparelho físico Android para homologação |
-| **Banco & Auth** | Suítes Vitest + `PGlite` (`tests/stage3/01` e `tests/stage3/02`) exercitando Auth Mobile, Perfil/LGPD, Igreja Pública, 14 elos, RLS real, `OBS-03/10/20/24/38`, `ADR-002/003/004` e paridade `mobile` | Supabase Cloud (`db push`), Supabase GoTrue + Google OAuth PKCE em mobile, tokens APNs/FCM reais |
+| **Aplicativo Expo & Telas** | 9 telas React Native completas (`apps/mobile/src/screens/`), `index.ts` (`registerRootComponent`), `App.tsx`, `app.config.ts` (`recordAudioAndroid: false`), `eas.json` (`apk`), `package.json` (`expo-asset`), `sessionStorage.ts` (fallback + bloqueio `#c=`), `typecheck` integral sem exclusões e bundle Android Hermes validado via `expo export --platform android` | Compilação binária `.apk` via `EAS Build` ou Android SDK/Gradle e instalação em aparelho físico Android para homologação |
+| **Banco, Roteadores & Auth** | Suítes Vitest + `PGlite` (`tests/stage3/01`, `02` e `03`, 12/12) + regressão Stage 2B exercitando HTTP `server.ts`, catch-all `apps/web-public`, Auth Mobile, Perfil/LGPD, Igreja Pública, Portfólio Delete, 14 elos, `OBS-03/10/20/24/38`, `ADR-002/003/004` e `SecureStore` indisponível | Supabase Cloud (`db push`), Supabase GoTrue + Google OAuth PKCE em mobile, tokens APNs/FCM reais |
 | **Universal / App Links** | Contratos de rota `/.well-known/*` e validação unitária de parser/filters em `app.config.ts` | Assinatura de certificado Android (`SHA-256`) + Team/Bundle ID Apple (`ARKA_STAGE3_*`) em domínio HTTPS público |
 
-> **Fronteira de Sincronização e Homologação:** Todo o código e testes desta entrega foram executados exclusivamente no ambiente isolado e **ainda aguardam sincronização para o GitHub oficial**. A Etapa 3 **não deve ser considerada homologada para loja** antes da compilação do `.apk` em ambiente Android/EAS externo e da execução do roteiro em aparelho físico descrito em [`01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md`](./01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md).
+> **Fronteira de Sincronização e Homologação:** A fundação inicial consta nos commits `0a42a433453ace0c4ee68798e588fe85aaad1e76` e `ff08d004e1b4249db632c99151216eb75bf695b8`; as correções e avanços desta rodada foram validados no ambiente isolado (sem diretório `.git` local) e **aguardam sincronização externa para o GitHub oficial**. Nenhum binário `.apk` foi gerado neste container por ausência de EAS CLI, Android SDK e Java/Gradle, mantendo a homologação em aparelho descrita em [`01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md`](./01-GUIA-HOMOLOGACAO-ANDROID-EXPO.md) como etapa externa obrigatória.
 
 ---
 

@@ -2,7 +2,7 @@
   "name": "@arkaex/mobile",
   "version": "1.0.0",
   "private": true,
-  "main": "App.tsx",
+  "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "expo": "~52.0.25",
+    "expo-asset": "~11.0.5",
     "expo-camera": "~16.0.14",
     "expo-constants": "~17.0.5",
     "expo-linking": "~7.0.5",

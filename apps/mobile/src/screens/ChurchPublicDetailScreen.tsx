@@ -159,6 +159,60 @@ export function ChurchPublicDetailScreen({
               {detail.church.addressLine ? (
                 <Text style={styles.caption}>Endereço: {detail.church.addressLine}</Text>
               ) : null}
+              {Array.isArray(detail.church.serviceSchedules) && detail.church.serviceSchedules.length > 0 ? (
+                <View style={styles.noticeRow}>
+                  <Text style={styles.noticeTitle}>Horários e Reuniões</Text>
+                  {detail.church.serviceSchedules.map((sched, idx) => {
+                    const label =
+                      typeof sched === 'string'
+                        ? sched
+                        : sched && typeof sched === 'object'
+                          ? Object.values(sched as Record<string, unknown>)
+                              .filter((v) => typeof v === 'string' && v.trim())
+                              .join(' · ')
+                          : '';
+                    return label ? (
+                      <Text key={`sched_${idx}`} style={styles.caption}>
+                        {label}
+                      </Text>
+                    ) : null;
+                  })}
+                </View>
+              ) : null}
+              {detail.church.publicContacts &&
+              typeof detail.church.publicContacts === 'object' &&
+              Object.keys(detail.church.publicContacts).length > 0 ? (
+                <View style={styles.noticeRow}>
+                  <Text style={styles.noticeTitle}>Contatos Públicos</Text>
+                  {Object.entries(detail.church.publicContacts).map(([k, v]) =>
+                    typeof v === 'string' && v.trim() ? (
+                      <Text key={`contact_${k}`} style={styles.caption}>
+                        {k}: {v}
+                      </Text>
+                    ) : null,
+                  )}
+                </View>
+              ) : null}
+              {Array.isArray(detail.church.officialLinks) && detail.church.officialLinks.length > 0 ? (
+                <View style={styles.noticeRow}>
+                  <Text style={styles.noticeTitle}>Canais Oficiais</Text>
+                  {detail.church.officialLinks.map((lnk, idx) => {
+                    const label =
+                      typeof lnk === 'string'
+                        ? lnk
+                        : lnk && typeof lnk === 'object'
+                          ? Object.values(lnk as Record<string, unknown>)
+                              .filter((v) => typeof v === 'string' && v.trim())
+                              .join(' — ')
+                          : '';
+                    return label ? (
+                      <Text key={`link_${idx}`} style={styles.caption}>
+                        {label}
+                      </Text>
+                    ) : null;
+                  })}
+                </View>
+              ) : null}
             </SectionCard>
 
             <SectionCard>

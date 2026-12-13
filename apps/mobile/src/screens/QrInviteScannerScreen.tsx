@@ -8,7 +8,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CameraView } from 'expo-camera';
+import { CameraView, type BarcodeScanningResult } from 'expo-camera';
 import type { ResolveInviteResponse } from '../../../../src/types/stage2b.ts';
 import { parseExpoDeepLink } from '../core/deepLinkParser.ts';
 import type { ArkaMobileClient } from '../core/mobileClient.ts';
@@ -211,7 +211,7 @@ export function QrInviteScannerScreen({
                   <CameraView
                     style={styles.camera}
                     barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                    onBarcodeScanned={(event) => {
+                    onBarcodeScanned={(event: BarcodeScanningResult) => {
                       if (!loading && event.data) {
                         void processScannedLink(event.data);
                       }

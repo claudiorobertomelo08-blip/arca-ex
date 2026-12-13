@@ -19,7 +19,7 @@ export interface ExpoAppConfigBlueprint {
   orientation: 'portrait';
   newArchEnabled: boolean;
   platforms: readonly ['ios', 'android'];
-  plugins: ReadonlyArray<string | readonly [string, Record<string, string>]>;
+  plugins: ReadonlyArray<string | readonly [string, Record<string, string | boolean>]>;
   ios: {
     supportsTablet: boolean;
     bundleIdentifier: string;
@@ -63,6 +63,8 @@ export const expoAppConfig: ExpoAppConfigBlueprint = {
       {
         cameraPermission:
           'Permitir que o ARKA EX use a câmera para ler QR Codes oficiais de igrejas.',
+        microphonePermission: false,
+        recordAudioAndroid: false,
       },
     ],
     'expo-notifications',

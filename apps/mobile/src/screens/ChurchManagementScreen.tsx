@@ -19,7 +19,7 @@ import {
 } from '../components/UiPrimitives.tsx';
 import { ARKA_COLORS, ARKA_SPACING, ARKA_TYPOGRAPHY } from '../theme/tokens.ts';
 
-type MgmtTab = 'profile' | 'members' | 'notices' | 'prayers' | 'qr';
+type MgmtTab = 'profile' | 'members' | 'governance' | 'notices' | 'prayers' | 'qr';
 
 export function ChurchManagementScreen({
   client,
@@ -56,6 +56,20 @@ export function ChurchManagementScreen({
     Array<{ id: string; tokenPrefix: string; status: string }>
   >([]);
   const [latestJoinUrl, setLatestJoinUrl] = useState<string | null>(null);
+  const [latestJoinPath, setLatestJoinPath] = useState<string | null>(null);
+  const [qrSvgSize, setQrSvgSize] = useState<number | null>(null);
+
+  const [units, setUnits] = useState<Array<{ id: string; name: string; is_headquarters: boolean }>>([]);
+  const [ministries, setMinistries] = useState<Array<{ id: string; name: string }>>([]);
+  const [roles, setRoles] = useState<Array<{ id: string; code: string; name: string }>>([]);
+  const [assignments, setAssignments] = useState<
+    Array<{ id: string; role_name: string; member_name: string; scope_type: string; revoked_at: string | null }>
+  >([]);
+
+  const [newUnitName, setNewUnitName] = useState('');
+  const [newMinistryName, setNewMinistryName] = useState('');
+  const [newRoleCode, setNewRoleCode] = useState('');
+  const [newRoleName, setNewRoleName] = useState('');
 
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
@@ -80,11 +94,12 @@ export function ChurchManagementScreen({
       setAccepting(churchObj.accepting_memberships !== false);
     }
 
-    const [memRes, contRes, prayRes, invRes] = await Promise.all([
+    const [memRes, contRes, prayRes, invRes, govRes] = await Promise.all([
       client.listChurchMemberships(churchId),
       client.listChurchContents(churchId),
       client.listChurchPrayers(churchId),
       client.listChurchInvites(churchId),
+      client.getChurchGovernance(churchId),
     ]);
     setLoading(false);
 
@@ -92,6 +107,12 @@ export function ChurchManagementScreen({
     if (contRes.ok && contRes.data) setContents(contRes.data.contents);
     if (prayRes.ok && prayRes.data) setPrayers(prayRes.data.requests);
     if (invRes.ok && invRes.data) setInvites(invRes.data.invites);
+    if (govRes.ok && govRes.data) {
+      setUnits(govRes.data.units);
+      setMinistries(govRes.data.ministries);
+      setRoles(govRes.data.roles);
+      setAssignments(govRes.data.assignments);
+    }
   }, [churchId, client]);
 
   useEffect(() => {
@@ -172,6 +193,7 @@ export function ChurchManagementScreen({
 
   const handleInviteAction = async (action: 'activate' | 'pause' | 'resume' | 'rotate' | 'revoke') => {
     setSubmitting(true);
+    setQrSvgSize(null);
     const res = await client.manageChurchInvite(churchId, action);
     setSubmitting(false);
     if (!res.ok) {
@@ -181,8 +203,94 @@ export function ChurchManagementScreen({
     if (res.data?.qrAssets?.joinUrl) {
       setLatestJoinUrl(res.data.qrAssets.joinUrl);
     }
+    if (res.data?.joinPath) {
+      setLatestJoinPath(res.data.joinPath);
+    } else if (action === 'revoke') {
+      setLatestJoinPath(null);
+      setLatestJoinUrl(null);
+    }
     setFeedback({ tone: 'success', text: `Convite QR atualizado (${action}).` });
     await loadAll();
+  };
+
+  const handleVerifyQrSvg = async () => {
+    if (!latestJoinPath) return;
+    setSubmitting(true);
+    const res = await client.downloadChurchInviteQrSvg(churchId, latestJoinPath);
+    setSubmitting(false);
+    if (!res.ok || !res.data?.svg) {
+      setFeedback({ tone: 'danger', text: res.message || res.error || 'Erro ao validar SVG do QR.' });
+      return;
+    }
+    setQrSvgSize(res.data.svg.length);
+    setFeedback({ tone: 'success', text: 'SVG oficial do QR validado via endpoint institucional.' });
+  };
+
+  const handleCreateUnit = async () => {
+    if (newUnitName.trim().length < 2) return;
+    setSubmitting(true);
+    const res = await client.createChurchUnit(churchId, { name: newUnitName.trim() });
+    setSubmitting(false);
+    if (res.ok) {
+      setNewUnitName('');
+      setFeedback({ tone: 'success', text: 'Unidade institucional criada.' });
+      await loadAll();
+    } else {
+      setFeedback({ tone: 'danger', text: res.message || res.error || 'Sem permissão nos 14 elos.' });
+    }
+  };
+
+  const handleCreateMinistry = async () => {
+    if (newMinistryName.trim().length < 2) return;
+    setSubmitting(true);
+    const res = await client.createChurchMinistry(churchId, { name: newMinistryName.trim() });
+    setSubmitting(false);
+    if (res.ok) {
+      setNewMinistryName('');
+      setFeedback({ tone: 'success', text: 'Ministério criado na igreja.' });
+      await loadAll();
+    } else {
+      setFeedback({ tone: 'danger', text: res.message || res.error || 'Sem permissão nos 14 elos.' });
+    }
+  };
+
+  const handleCreateRole = async () => {
+    if (newRoleCode.trim().length < 2 || newRoleName.trim().length < 2) return;
+    setSubmitting(true);
+    const res = await client.createChurchRole(churchId, {
+      code: newRoleCode.trim(),
+      name: newRoleName.trim(),
+      resource_code: 'church_contents',
+      permission_code: 'manage_contents',
+      action_code: 'create',
+      allowed_data_tier: 'authorized_team',
+    });
+    setSubmitting(false);
+    if (res.ok) {
+      setNewRoleCode('');
+      setNewRoleName('');
+      setFeedback({ tone: 'success', text: 'Cargo institucional criado nos 14 elos.' });
+      await loadAll();
+    } else {
+      setFeedback({ tone: 'danger', text: res.message || res.error || 'Sem permissão nos 14 elos.' });
+    }
+  };
+
+  const handleAssignFirstActive = async (roleId: string, membershipId: string) => {
+    setSubmitting(true);
+    const res = await client.assignChurchRole(churchId, {
+      membership_id: membershipId,
+      role_id: roleId,
+      scope_type: 'church',
+      context_type: 'church',
+    });
+    setSubmitting(false);
+    if (res.ok) {
+      setFeedback({ tone: 'success', text: 'Cargo atribuído na cadeia dos 14 elos.' });
+      await loadAll();
+    } else {
+      setFeedback({ tone: 'danger', text: res.message || res.error || 'Erro ao atribuir cargo.' });
+    }
   };
 
   return (
@@ -201,6 +309,7 @@ export function ChurchManagementScreen({
         <SegmentedTabs
           options={[
             { id: 'members', label: 'Membros' },
+            { id: 'governance', label: 'Elos' },
             { id: 'notices', label: 'Avisos' },
             { id: 'prayers', label: 'Orações' },
             { id: 'qr', label: 'QR' },
@@ -249,6 +358,97 @@ export function ChurchManagementScreen({
               ))
             )}
           </SectionCard>
+        ) : tab === 'governance' ? (
+          <>
+            <SectionCard>
+              <Text style={styles.sectionTitle}>Unidades e Ministérios (14 Elos)</Text>
+              {units.map((u) => (
+                <View key={u.id} style={styles.row}>
+                  <Text style={styles.itemTitle}>{u.name}</Text>
+                  <InlineMeta parts={[u.is_headquarters ? 'Sede' : 'Unidade']} />
+                </View>
+              ))}
+              <FieldInput
+                label="Nova unidade"
+                value={newUnitName}
+                onChangeText={setNewUnitName}
+                placeholder="Ex: Congregação Norte"
+              />
+              <ActionButton
+                label="Criar unidade"
+                variant="secondary"
+                loading={submitting}
+                onPress={() => void handleCreateUnit()}
+              />
+              {ministries.map((m) => (
+                <View key={m.id} style={styles.row}>
+                  <Text style={styles.itemTitle}>{m.name}</Text>
+                  <InlineMeta parts={['Ministério']} />
+                </View>
+              ))}
+              <FieldInput
+                label="Novo ministério"
+                value={newMinistryName}
+                onChangeText={setNewMinistryName}
+                placeholder="Ex: Ministério de Recepção"
+              />
+              <ActionButton
+                label="Criar ministério"
+                variant="secondary"
+                loading={submitting}
+                onPress={() => void handleCreateMinistry()}
+              />
+            </SectionCard>
+
+            <SectionCard>
+              <Text style={styles.sectionTitle}>Cargos e Atribuições</Text>
+              <FieldInput
+                label="Código do cargo"
+                value={newRoleCode}
+                onChangeText={setNewRoleCode}
+                autoCapitalize="none"
+                placeholder="ex: editor_avisos"
+              />
+              <FieldInput
+                label="Nome do cargo"
+                value={newRoleName}
+                onChangeText={setNewRoleName}
+                placeholder="Ex: Editor de Avisos"
+              />
+              <ActionButton
+                label="Criar cargo"
+                loading={submitting}
+                onPress={() => void handleCreateRole()}
+              />
+              {roles.map((r) => {
+                const firstActiveMember = memberships.find((m) => m.status === 'active');
+                return (
+                  <View key={r.id} style={styles.row}>
+                    <Text style={styles.itemTitle}>{r.name}</Text>
+                    <InlineMeta parts={[`Código: ${r.code}`]} />
+                    {firstActiveMember ? (
+                      <ActionButton
+                        label={`Atribuir a ${firstActiveMember.display_name}`}
+                        variant="outline"
+                        loading={submitting}
+                        onPress={() => void handleAssignFirstActive(r.id, firstActiveMember.id)}
+                      />
+                    ) : null}
+                  </View>
+                );
+              })}
+              {assignments.map((a) => (
+                <View key={a.id} style={styles.row}>
+                  <Text style={styles.itemTitle}>
+                    {a.member_name} · {a.role_name}
+                  </Text>
+                  <InlineMeta
+                    parts={[a.scope_type, a.revoked_at ? 'Revogado' : 'Ativo']}
+                  />
+                </View>
+              ))}
+            </SectionCard>
+          </>
         ) : tab === 'notices' ? (
           <>
             <SectionCard>
@@ -317,6 +517,21 @@ export function ChurchManagementScreen({
                 tone="success"
                 title="Link canônico gerado"
                 message={latestJoinUrl}
+              />
+            ) : null}
+            {latestJoinPath ? (
+              <ActionButton
+                label="Baixar SVG oficial do QR"
+                variant="outline"
+                loading={submitting}
+                onPress={() => void handleVerifyQrSvg()}
+              />
+            ) : null}
+            {qrSvgSize !== null ? (
+              <StatusCallout
+                tone="info"
+                title="SVG oficial gerado"
+                message={`Arquivo vetorial SVG validado (${qrSvgSize} bytes) com origem https://arkaex.com.br.`}
               />
             ) : null}
             {invites.map((inv) => (

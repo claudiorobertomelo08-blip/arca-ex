@@ -1,11 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { SlidingWindowRateLimiter } from '../../../../../../supabase/functions/_shared/security.ts';
+import { getStage2RuntimeConfig } from '../../../../../../src/server/stage2/crypto.ts';
 import { resolveConsumerAuthRuntime } from '../../../../../../src/server/stage2b/authConsumerAdapter.ts';
 import { getPublicStage2bDb } from '../../../../../../src/server/stage2b/publicQueries.ts';
-import {
-  getSharedStage2bNonceStore,
-  handleStage2bRequest,
-} from '../../../../../../src/server/stage2b/router.ts';
+import { getSharedStage2bNonceStore } from '../../../../../../src/server/stage2b/router.ts';
+import { handleStage3MobileRequest } from '../../../../../../src/server/stage3/router.ts';
 
 const sharedRateLimiter = new SlidingWindowRateLimiter();
 
@@ -48,10 +47,11 @@ async function dispatch(req: NextRequest): Promise<Response> {
   }
 
   const db = await getPublicStage2bDb();
-  return handleStage2bRequest(req, {
+  return handleStage3MobileRequest(req, {
     db,
     rateLimiter: sharedRateLimiter,
     nonceStore: getSharedStage2bNonceStore(),
+    config: getStage2RuntimeConfig(),
     consumerAuthMode: runtime.mode,
     preferRemoteGoTrue: runtime.mode === 'supabase_gotrue',
   });

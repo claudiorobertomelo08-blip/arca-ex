@@ -11,7 +11,14 @@ const KEY_ACTIVE_CHURCH_ID = 'arka_mobile_active_church_v1';
 
 const memoryFallback = new Map<string, string>();
 
+function assertNoInviteSecret(value: string): void {
+  if (/(#c=|inviteCode|rawCode|serverProof)/i.test(value)) {
+    throw new Error('FORBIDDEN_INVITE_SECRET_PERSISTENCE');
+  }
+}
+
 async function secureSet(key: string, value: string): Promise<void> {
+  assertNoInviteSecret(value);
   memoryFallback.set(key, value);
   try {
     await SecureStore.setItemAsync(key, value);

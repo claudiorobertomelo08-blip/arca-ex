@@ -42,6 +42,7 @@ export function ArtistSpaceScreen({
   const [stageName, setStageName] = useState('');
   const [bio, setBio] = useState('');
   const [genresText, setGenresText] = useState('');
+  const [bookingEmail, setBookingEmail] = useState('');
 
   const [itemType, setItemType] = useState<NonVideoPortfolioType>('release');
   const [itemTitle, setItemTitle] = useState('');
@@ -64,6 +65,8 @@ export function ArtistSpaceScreen({
       setStageName(res.data.artist.stageName);
       setBio(res.data.artist.bio ?? '');
       setGenresText(res.data.artist.genres.join(', '));
+      const rawContact = res.data.artist.publicProfessionalContacts?.bookingEmail;
+      setBookingEmail(typeof rawContact === 'string' ? rawContact : '');
       setQualNotes(res.data.artist.qualificationNotes ?? '');
     }
   }, [client]);
@@ -78,7 +81,15 @@ export function ArtistSpaceScreen({
       .split(',')
       .map((g) => g.trim())
       .filter(Boolean);
-    const res = await client.upsertOwnArtistProfile({ stageName, bio, genres });
+    const publicProfessionalContacts = bookingEmail.trim()
+      ? { bookingEmail: bookingEmail.trim() }
+      : {};
+    const res = await client.upsertOwnArtistProfile({
+      stageName,
+      bio,
+      genres,
+      publicProfessionalContacts,
+    });
     setSubmitting(false);
     if (!res.ok || !res.data) {
       setFeedback({ tone: 'danger', text: res.message || res.error || 'Falha ao salvar vitrine.' });
@@ -105,6 +116,18 @@ export function ArtistSpaceScreen({
     setItemDescription('');
     setItemUrl('');
     setFeedback({ tone: 'success', text: 'Item não-vídeo publicado no portfólio.' });
+    await loadSpace();
+  };
+
+  const handleDeletePortfolio = async (itemId: string) => {
+    setSubmitting(true);
+    const res = await client.deleteArtistPortfolioItem(itemId);
+    setSubmitting(false);
+    if (!res.ok) {
+      setFeedback({ tone: 'danger', text: res.message || res.error || 'Falha ao remover item.' });
+      return;
+    }
+    setFeedback({ tone: 'info', text: 'Item removido do portfólio.' });
     await loadSpace();
   };
 
@@ -172,6 +195,13 @@ export function ArtistSpaceScreen({
                 onChangeText={setGenresText}
                 placeholder="Louvor, Adoração"
               />
+              <FieldInput
+                label="Contato profissional público (opcional)"
+                value={bookingEmail}
+                onChangeText={setBookingEmail}
+                autoCapitalize="none"
+                placeholder="agenda@ministerio.org"
+              />
               <ActionButton
                 label="Salvar vitrine artística"
                 loading={submitting}
@@ -224,6 +254,12 @@ export function ArtistSpaceScreen({
                       <InlineMeta parts={[p.itemType]} />
                       <Text style={styles.itemTitle}>{p.title}</Text>
                       {p.description ? <Text style={styles.body}>{p.description}</Text> : null}
+                      <ActionButton
+                        label="Remover do portfólio"
+                        variant="outline"
+                        loading={submitting}
+                        onPress={() => void handleDeletePortfolio(p.id)}
+                      />
                     </View>
                   ))}
                 </SectionCard>

@@ -60,7 +60,7 @@ async function sendWebResponse(webRes: Response, res: express.Response): Promise
       ? (webRes.headers as Headers & { getSetCookie: () => string[] }).getSetCookie()
       : [];
 
-  webRes.headers.forEach((value, key) => {
+  webRes.headers.forEach((value: string, key: string) => {
     if (key.toLowerCase() === 'set-cookie') return;
     res.setHeader(key, value);
   });
@@ -153,7 +153,9 @@ export async function createStage2App(): Promise<express.Express> {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.VITEST) {
+    // API-only Express mode during Vitest HTTP integration tests
+  } else if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

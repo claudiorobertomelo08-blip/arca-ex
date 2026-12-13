@@ -593,6 +593,126 @@ export class ArkaMobileClient {
     );
   }
 
+  async downloadChurchInviteQrSvg(
+    churchId: string,
+    joinPath: string,
+  ): Promise<MobileApiResult<{ svg: string }>> {
+    const headers = new Headers();
+    if (this.accessToken) {
+      headers.set('authorization', `Bearer ${this.accessToken}`);
+    }
+    headers.set('x-church-context', churchId);
+    headers.set('content-type', 'application/json');
+
+    const req = new Request(`${this.baseOrigin}/api/churches/${encodeURIComponent(churchId)}/invites/qr`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ joinPath, format: 'svg' }),
+    });
+    const res = await this.fetchImpl(req);
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!res.ok) {
+      const parsed = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+      return {
+        ok: false,
+        status: res.status,
+        data: null,
+        error: parsed?.error ?? `HTTP_${res.status}`,
+        message: parsed?.message ?? null,
+      };
+    }
+    const svgText = contentType.includes('application/json')
+      ? JSON.stringify(await res.json().catch(() => ({})))
+      : await res.text();
+    return {
+      ok: true,
+      status: res.status,
+      data: { svg: svgText },
+      error: null,
+      message: null,
+    };
+  }
+
+  async getChurchGovernance(churchId: string): Promise<
+    MobileApiResult<{
+      units: Array<{ id: string; name: string; is_headquarters: boolean; is_active: boolean }>;
+      ministries: Array<{ id: string; unit_id: string | null; name: string; is_active: boolean }>;
+      roles: Array<{ id: string; code: string; name: string; is_active: boolean }>;
+      assignments: Array<{
+        id: string;
+        membership_id: string;
+        role_id: string;
+        role_name: string;
+        member_name: string;
+        scope_type: string;
+        context_type: string;
+        revoked_at: string | null;
+      }>;
+    }>
+  > {
+    return this.requestJson(`/api/churches/${encodeURIComponent(churchId)}/governance`, {
+      churchContextId: churchId,
+    });
+  }
+
+  async createChurchUnit(
+    churchId: string,
+    payload: { name: string; is_headquarters?: boolean },
+  ): Promise<MobileApiResult<{ unit: { id: string; name: string; is_headquarters: boolean } }>> {
+    return this.requestJson(`/api/churches/${encodeURIComponent(churchId)}/units`, {
+      method: 'POST',
+      body: payload,
+      churchContextId: churchId,
+    });
+  }
+
+  async createChurchMinistry(
+    churchId: string,
+    payload: { name: string; unit_id?: string | null },
+  ): Promise<MobileApiResult<{ ministry: { id: string; unit_id: string | null; name: string } }>> {
+    return this.requestJson(`/api/churches/${encodeURIComponent(churchId)}/ministries`, {
+      method: 'POST',
+      body: payload,
+      churchContextId: churchId,
+    });
+  }
+
+  async createChurchRole(
+    churchId: string,
+    payload: {
+      code: string;
+      name: string;
+      resource_code?: string;
+      permission_code?: string;
+      action_code?: string;
+      allowed_data_tier?: string;
+    },
+  ): Promise<MobileApiResult<{ role: { id: string; code: string; name: string } }>> {
+    return this.requestJson(`/api/churches/${encodeURIComponent(churchId)}/roles`, {
+      method: 'POST',
+      body: payload,
+      churchContextId: churchId,
+    });
+  }
+
+  async assignChurchRole(
+    churchId: string,
+    payload: {
+      membership_id: string;
+      role_id: string;
+      unit_id?: string | null;
+      ministry_id?: string | null;
+      scope_type: string;
+      context_type: string;
+    },
+  ): Promise<MobileApiResult<{ assignment: { id: string } }>> {
+    return this.requestJson(`/api/churches/${encodeURIComponent(churchId)}/assignments`, {
+      method: 'POST',
+      body: payload,
+      churchContextId: churchId,
+    });
+  }
+
   // --- Stage 2B Reuse: QR Invites with Mandatory Express Confirmation ---
   async resolveInvite(churchId: string, inviteCode: string): Promise<MobileApiResult<ResolveInviteResponse>> {
     return this.requestJson<ResolveInviteResponse>('/api/invites/resolve', {
@@ -658,6 +778,12 @@ export class ArkaMobileClient {
     externalUrl?: string;
   }): Promise<MobileApiResult<{ item: Stage3ArtistPortfolioItemDto }>> {
     return this.requestJson('/api/stage3/artist-space/portfolio', { method: 'POST', body: payload });
+  }
+
+  async deleteArtistPortfolioItem(itemId: string): Promise<MobileApiResult<{ ok: boolean; deletedId: string }>> {
+    return this.requestJson(`/api/stage3/artist-space/portfolio/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    });
   }
 
   async submitArtistQualification(notes: string): Promise<MobileApiResult<{ artist: Stage3ArtistProfileDto }>> {

@@ -1274,6 +1274,46 @@ export async function handleStage3ConsumerRoutes(
     );
   }
 
+  // 6B. Soft Delete Own Artist Portfolio Item (DELETE /api/stage3/artist-space/portfolio/:itemId)
+  const portfolioDeleteMatch = /^\/api\/stage3\/artist-space\/portfolio\/([^/]+)$/.exec(pathname);
+  if (portfolioDeleteMatch) {
+    if (method !== 'DELETE') {
+      return jsonNoStoreResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: 'DELETE' }, true);
+    }
+
+    const itemId = portfolioDeleteMatch[1];
+    if (!UUID_REGEX.test(itemId)) {
+      return jsonNoStoreResponse({ error: 'INVALID_PORTFOLIO_ITEM_ID' }, 400, {}, true);
+    }
+
+    const rl = ctx.rateLimiter.check(
+      'edge_app_mutations',
+      `s3_portfolio_del:${getClientKey(req, claims.sub)}`,
+      ctx.nowMs,
+    );
+    if (!rl.allowed) {
+      return rateLimit429Response(rl, { 'Referrer-Policy': 'no-referrer' });
+    }
+
+    const deletedRows = await ctx.db.asAuthenticatedRls(claims, (q) =>
+      q<{ id: string }>(
+        `UPDATE public.artist_portfolio_items
+         SET deleted_at = now(), is_published = false
+         WHERE id = $1::uuid
+           AND account_id = auth.uid()
+           AND deleted_at IS NULL
+         RETURNING id::text`,
+        [itemId],
+      ),
+    );
+
+    if (!deletedRows[0]) {
+      return jsonNoStoreResponse({ error: 'PORTFOLIO_ITEM_NOT_FOUND' }, 404, {}, true);
+    }
+
+    return jsonNoStoreResponse({ ok: true, deletedId: deletedRows[0].id }, 200, {}, true);
+  }
+
   // 7. Artist Qualification Submission (OBS-10 manual review queue — never self-promotes)
   if (pathname === '/api/stage3/artist-space/qualification') {
     if (method !== 'POST') {

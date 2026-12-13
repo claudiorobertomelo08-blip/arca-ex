@@ -11,5 +11,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["app.config.ts", "App.tsx", "src/**/*.ts", "src/**/*.tsx"]
+  "include": ["index.ts", "app.config.ts", "App.tsx", "src/**/*.ts", "src/**/*.tsx"]
 }

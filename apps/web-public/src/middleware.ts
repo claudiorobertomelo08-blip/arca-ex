@@ -50,6 +50,7 @@ const NO_REFERRER_PREFIXES = [
   '/convite/',
   '/api/invites',
   '/api/consumer',
+  '/api/stage3',
   '/igreja/',
   '/minha-conta',
   '/entrar',

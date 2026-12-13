@@ -498,7 +498,7 @@ describe('Teste 5 — Auth Automático, JWT (iss/aud/capability), Entrypoints Ed
       }
 
       nodeRes.statusCode = webRes.status;
-      webRes.headers.forEach((v, k) => nodeRes.setHeader(k, v));
+      webRes.headers.forEach((v: string, k: string) => nodeRes.setHeader(k, v));
       nodeRes.end(await webRes.text());
     });
 
