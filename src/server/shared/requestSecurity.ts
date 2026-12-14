@@ -25,22 +25,24 @@ export type RequestAuthorityResult =
     }
   | {
       ok: false;
-      status: 400 | 403;
+      status: 400 | 403 | 503;
       error:
         | 'INVALID_HOST_HEADER'
         | 'FORBIDDEN_INVALID_FORWARDED_HOST'
-        | 'FORBIDDEN_INVALID_FORWARDED_PROTO';
+        | 'FORBIDDEN_INVALID_FORWARDED_PROTO'
+        | 'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED';
     };
 
 export type CookieCsrfResult =
   | { allowed: true }
   | {
       allowed: false;
-      status: 400 | 403;
+      status: 400 | 403 | 503;
       error:
         | 'INVALID_HOST_HEADER'
         | 'FORBIDDEN_INVALID_FORWARDED_HOST'
         | 'FORBIDDEN_INVALID_FORWARDED_PROTO'
+        | 'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED'
         | 'FORBIDDEN_CROSS_SITE_REQUEST'
         | 'FORBIDDEN_MISSING_ORIGIN'
         | 'FORBIDDEN_INVALID_ORIGIN'
@@ -101,6 +103,43 @@ export function parseTrustedHostAllowlist(explicitHosts?: string[]): Set<string>
   return allowlist.size > 0 ? allowlist : null;
 }
 
+export type TrustedProxyConfigResult =
+  | {
+      ok: true;
+      trustedProxyActive: boolean;
+      allowlist: Set<string> | null;
+    }
+  | {
+      ok: false;
+      status: 503;
+      error: 'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED';
+    };
+
+/**
+ * Fail-closed proxy trust invariant:
+ * - Default is ARKA_TRUST_PROXY=false.
+ * - Whenever ARKA_TRUST_PROXY=true (or trustProxy: true), a non-empty host allowlist
+ *   (ARKA_TRUSTED_HOSTS or trustedHosts) is MANDATORY, and the ingress proxy MUST
+ *   strip/overwrite client-sent X-Forwarded-Host / X-Forwarded-Proto / Forwarded headers.
+ */
+export function assertTrustedProxyConfig(
+  opts: RequestSecurityOptions = {},
+): TrustedProxyConfigResult {
+  const trustedProxyActive = isTrustedProxyEnabled(opts.trustProxy);
+  if (!trustedProxyActive) {
+    return { ok: true, trustedProxyActive: false, allowlist: null };
+  }
+  const allowlist = parseTrustedHostAllowlist(opts.trustedHosts);
+  if (!allowlist || allowlist.size === 0) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED',
+    };
+  }
+  return { ok: true, trustedProxyActive: true, allowlist };
+}
+
 function getHeaderFromSource(
   headers: Headers | Record<string, string | string[] | undefined>,
   name: string,
@@ -123,7 +162,11 @@ export function resolveRequestAuthorityFromRaw(
   fallback: { host: string; protocol: 'http' | 'https' },
   opts: RequestSecurityOptions = {},
 ): RequestAuthorityResult {
-  const trustedProxyActive = isTrustedProxyEnabled(opts.trustProxy);
+  const proxyCfg = assertTrustedProxyConfig(opts);
+  if (!proxyCfg.ok) {
+    return proxyCfg;
+  }
+  const trustedProxyActive = proxyCfg.trustedProxyActive;
   const rawHostHeader = getHeaderFromSource(headers, 'host');
   let cleanDirectHost: string | null = fallback.host;
 
@@ -142,19 +185,16 @@ export function resolveRequestAuthorityFromRaw(
   let resolvedHost = cleanDirectHost;
   let resolvedProtocol: 'http' | 'https' = fallback.protocol;
 
-  if (trustedProxyActive) {
-    const allowlist = parseTrustedHostAllowlist(opts.trustedHosts);
+  if (trustedProxyActive && proxyCfg.allowlist) {
+    const allowlist = proxyCfg.allowlist;
     const rawXfh = getHeaderFromSource(headers, 'x-forwarded-host');
     if (rawXfh !== null) {
       const cleanXfh = parseCleanHostValue(rawXfh);
-      if (!cleanXfh) {
-        return { ok: false, status: 403, error: 'FORBIDDEN_INVALID_FORWARDED_HOST' };
-      }
-      if (allowlist && !allowlist.has(cleanXfh)) {
+      if (!cleanXfh || !allowlist.has(cleanXfh)) {
         return { ok: false, status: 403, error: 'FORBIDDEN_INVALID_FORWARDED_HOST' };
       }
       resolvedHost = cleanXfh;
-    } else if (allowlist && !allowlist.has(resolvedHost)) {
+    } else if (!allowlist.has(resolvedHost)) {
       return { ok: false, status: 403, error: 'FORBIDDEN_INVALID_FORWARDED_HOST' };
     }
 
@@ -187,7 +227,8 @@ export function isTrustedHttpsRequest(
   if (url.protocol === 'https:' || process.env.NODE_ENV === 'production') {
     return true;
   }
-  if (!isTrustedProxyEnabled(opts.trustProxy)) {
+  const proxyCfg = assertTrustedProxyConfig(opts);
+  if (!proxyCfg.ok || !proxyCfg.trustedProxyActive) {
     return false;
   }
   const rawXfp = req.headers.get('x-forwarded-proto');

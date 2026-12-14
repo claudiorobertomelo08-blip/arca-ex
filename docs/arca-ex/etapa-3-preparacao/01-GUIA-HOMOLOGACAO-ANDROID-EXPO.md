@@ -2,10 +2,10 @@
 
 **Objetivo:** Gerar o primeiro `.apk` interno de homologação do ARKA EX via **EAS Build (`preview`)** e validar o aplicativo em aparelho Android físico **antes de qualquer publicação na Google Play ou App Store**.
 
-**Base Sincronizada no GitHub:** Commit **`5ca747394a3587bb6c9d445047eec62ed74a460b`** (além de `0a42a433453ace0c4ee68798e588fe85aaad1e76`, `ff08d004e1b4249db632c99151216eb75bf695b8` e Etapa 2B `ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`).
+**Base Sincronizada no GitHub:** Commit **`1919410bbd9f39c73b89dfaf28fb9e843b7c6870`** (hardening de proxy/CSRF + preparação Expo/EAS sincronizados), preservando o histórico **`5ca747394a3587bb6c9d445047eec62ed74a460b`**, **`ff08d004e1b4249db632c99151216eb75bf695b8`**, **`0a42a433453ace0c4ee68798e588fe85aaad1e76`** e Etapa 2B **`ac6bbdbd89e5b1d9e8c5a47cefe91d02763bb7d2`**.
 **Origem Canônica Temporária Preservada:** **`https://arkaex.com.br`**
 
-> **Estado Real deste Ambiente:** Este workspace já possui a configuração Expo SDK 52 e EAS Build verificada (`apps/mobile/index.ts`, `app.config.ts`, `eas.json`, `package.json`, `babel.config.js`, `metro.config.js`), com **`npm --prefix apps/mobile run typecheck` sem erros** e **bundle Android Hermes exportado com sucesso (`expo export --platform android`)**. Como este container não possui `EAS CLI`, `Android SDK`, `Java/Gradle` nem `.git`, **nenhum binário `.apk` foi compilado aqui**, e o pacote desta rodada (hardening de `x-forwarded-host`, CSRF em mutações por cookie sem `Origin`, ajustes de versão no `eas.json`/`app.config.ts` e este guia) aguarda sincronização para o GitHub antes da execução do EAS Build pelo fundador.
+> **Estado Real deste Ambiente (Verificação EAS / APK):** O projeto Expo SDK 52 está pronto para `EAS Build` no perfil `preview` (`apps/mobile/index.ts`, `app.config.ts`, `eas.json`, `package.json`, `babel.config.js`, `metro.config.js`, `npm --prefix apps/mobile run typecheck` aprovado e bundle Android Hermes `.hbc` compilado com sucesso via `expo export --platform android`). Porém, **este container não possui `EAS CLI` instalado (`eas: not found`), não possui sessão autenticada na Expo (`EXPO_TOKEN` ausente e `~/.expo` sem login) e não possui `.git`/`gh`**. Por isso, **nenhum `.apk` foi gerado ou concluído aqui**, sendo necessário que o fundador realize o login direto na Expo em seu ambiente autorizado (sem compartilhar senha ou token) após sincronizar esta rodada no GitHub.
 
 ---
 

@@ -10,6 +10,11 @@ import {
   handleStage2bRequest,
 } from '../../src/server/stage2b/router.ts';
 import { handleStage3MobileRequest } from '../../src/server/stage3/router.ts';
+import {
+  assertTrustedProxyConfig,
+  isTrustedHttpsRequest,
+  isTrustedProxyEnabled,
+} from '../../src/server/shared/requestSecurity.ts';
 import { ArkaMobileClient } from '../../apps/mobile/src/core/mobileClient.ts';
 import {
   InviteStateNonceStore,
@@ -533,5 +538,160 @@ describe('Etapa 3 — Hardening de Confiança em Proxy (x-forwarded-host) e CSRF
     expect(mobileProfileUpdate.ok).toBe(true);
     expect(capturedRequests[0]?.credentials).toBe('omit');
     expect(capturedRequests[0]?.headers.get('cookie')).toBeNull();
+  });
+
+  it('4. exige allowlist de hosts não vazia quando ARKA_TRUST_PROXY=true e mantém false como padrão', async () => {
+    const prevTrustProxy = process.env.ARKA_TRUST_PROXY;
+    const prevTrustedHosts = process.env.ARKA_TRUSTED_HOSTS;
+    const db = await getSharedStage2Db();
+    const config = getStage2RuntimeConfig();
+    const cookieHeader = `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${webConsumerToken}`;
+
+    try {
+      // A) Default when ARKA_TRUST_PROXY is unset or 'false' -> false
+      delete process.env.ARKA_TRUST_PROXY;
+      delete process.env.ARKA_TRUSTED_HOSTS;
+      expect(isTrustedProxyEnabled()).toBe(false);
+      expect(assertTrustedProxyConfig()).toEqual({
+        ok: true,
+        trustedProxyActive: false,
+        allowlist: null,
+      });
+
+      // B) createStage2App fails fast when trustProxy=true without non-empty allowlist
+      await expect(createStage2App({ trustProxy: true })).rejects.toThrow(
+        'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED',
+      );
+      await expect(
+        createStage2App({ trustProxy: true, trustedHosts: ['*', 'bad host/path', ''] }),
+      ).rejects.toThrow('PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED');
+
+      // C) ARKA_TRUST_PROXY=true with empty or invalid-only ARKA_TRUSTED_HOSTS fails closed (503) across routers
+      process.env.ARKA_TRUST_PROXY = 'true';
+      for (const badHosts of ['', '   ', '*, https://arkaex.com.br, bad host/path']) {
+        process.env.ARKA_TRUSTED_HOSTS = badHosts;
+
+        expect(assertTrustedProxyConfig()).toEqual({
+          ok: false,
+          status: 503,
+          error: 'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED',
+        });
+
+        expect(
+          isTrustedHttpsRequest(
+            new Request('http://internal:3000/api/auth/consumer/session', {
+              headers: { 'x-forwarded-proto': 'https' },
+            }),
+            new URL('http://internal:3000/api/auth/consumer/session'),
+          ),
+        ).toBe(false);
+
+        for (const res of [
+          await handleStage2AdminRequest(
+            new Request('https://arkaex.com.br/api/admin/users/fake/suspend', {
+              method: 'POST',
+              headers: {
+                Host: 'internal:3000',
+                'X-Forwarded-Host': 'arkaex.com.br',
+                Origin: 'https://arkaex.com.br',
+                Authorization: `Bearer ${adminToken}`,
+                Cookie: 'ark_admin_ctx=dummy',
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({}),
+            }),
+            { db, rateLimiter, config },
+          ),
+          await handleStage2bRequest(
+            new Request('https://arkaex.com.br/api/consumer/follows', {
+              method: 'POST',
+              headers: {
+                Host: 'internal:3000',
+                'X-Forwarded-Host': 'arkaex.com.br',
+                Origin: 'https://arkaex.com.br',
+                Cookie: cookieHeader,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ churchId: STAGE2_SEED_IDS.churchEsperancaId }),
+            }),
+            { db, rateLimiter, nonceStore, config },
+          ),
+          await handleStage3MobileRequest(
+            new Request('https://arkaex.com.br/api/stage3/account/profile', {
+              method: 'PUT',
+              headers: {
+                Host: 'internal:3000',
+                'X-Forwarded-Host': 'arkaex.com.br',
+                Origin: 'https://arkaex.com.br',
+                Cookie: cookieHeader,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ displayName: 'Proxy Allowlist Guard' }),
+            }),
+            { db, rateLimiter, nonceStore, config },
+          ),
+        ]) {
+          expect(res.status).toBe(503);
+          expect(await res.json()).toMatchObject({
+            error: 'PROXY_TRUSTED_HOSTS_ALLOWLIST_REQUIRED',
+          });
+        }
+      }
+
+      // D) When ARKA_TRUST_PROXY=true AND ARKA_TRUSTED_HOSTS has valid allowlist, allowlisted host succeeds and outsider is 403
+      process.env.ARKA_TRUSTED_HOSTS = 'arkaex.com.br';
+      expect(assertTrustedProxyConfig()).toMatchObject({
+        ok: true,
+        trustedProxyActive: true,
+      });
+
+      const allowedByEnv = await handleStage2bRequest(
+        new Request('http://internal:3000/api/consumer/follows', {
+          method: 'POST',
+          headers: {
+            Host: 'internal:3000',
+            'X-Forwarded-Host': 'arkaex.com.br',
+            'X-Forwarded-Proto': 'https',
+            Origin: 'https://arkaex.com.br',
+            Cookie: cookieHeader,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ churchId: STAGE2_SEED_IDS.churchEsperancaId }),
+        }),
+        { db, rateLimiter, nonceStore, config },
+      );
+      expect(allowedByEnv.status).toBe(201);
+
+      const rejectedByEnv = await handleStage2bRequest(
+        new Request('http://internal:3000/api/consumer/follows', {
+          method: 'POST',
+          headers: {
+            Host: 'internal:3000',
+            'X-Forwarded-Host': 'untrusted.example.test',
+            'X-Forwarded-Proto': 'https',
+            Origin: 'https://untrusted.example.test',
+            Cookie: cookieHeader,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ churchId: STAGE2_SEED_IDS.churchEsperancaId }),
+        }),
+        { db, rateLimiter, nonceStore, config },
+      );
+      expect(rejectedByEnv.status).toBe(403);
+      expect(await rejectedByEnv.json()).toMatchObject({
+        error: 'FORBIDDEN_INVALID_FORWARDED_HOST',
+      });
+    } finally {
+      if (prevTrustProxy === undefined) {
+        delete process.env.ARKA_TRUST_PROXY;
+      } else {
+        process.env.ARKA_TRUST_PROXY = prevTrustProxy;
+      }
+      if (prevTrustedHosts === undefined) {
+        delete process.env.ARKA_TRUSTED_HOSTS;
+      } else {
+        process.env.ARKA_TRUSTED_HOSTS = prevTrustedHosts;
+      }
+    }
   });
 });

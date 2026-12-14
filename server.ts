@@ -18,6 +18,7 @@ import { handleStage2AdminRequest } from './src/server/stage2/router.ts';
 import { resolveConsumerAuthRuntime } from './src/server/stage2b/authConsumerAdapter.ts';
 import { handleStage3MobileRequest } from './src/server/stage3/router.ts';
 import {
+  assertTrustedProxyConfig,
   isTrustedProxyEnabled,
   resolveRequestAuthorityFromRaw,
   type RequestSecurityOptions,
@@ -33,7 +34,7 @@ async function toWebRequest(
   securityOpts: RequestSecurityOptions = {},
 ): Promise<
   | { ok: true; request: Request }
-  | { ok: false; status: 400 | 403; error: string }
+  | { ok: false; status: 400 | 403 | 503; error: string }
 > {
   const authority = resolveRequestAuthorityFromRaw(
     req.headers as Record<string, string | string[] | undefined>,
@@ -114,6 +115,15 @@ export async function createStage2App(
     trustProxy,
     trustedHosts: options.trustedHosts,
   };
+  // Fail-fast if ARKA_TRUST_PROXY=true without a non-empty allowlist.
+  // When enabled behind a single ingress reverse proxy, that ingress proxy MUST strip/overwrite
+  // any client-supplied X-Forwarded-Host, X-Forwarded-Proto, and Forwarded headers at the edge.
+  const proxyCfg = assertTrustedProxyConfig(securityOpts);
+  if (!proxyCfg.ok) {
+    throw new Error(
+      `${proxyCfg.error}: ARKA_TRUST_PROXY=true exige uma allowlist de hosts não vazia em ARKA_TRUSTED_HOSTS.`,
+    );
+  }
 
   // Security headers & fail-closed proxy baseline (never trust arbitrary multi-hop proxies)
   app.disable('x-powered-by');
