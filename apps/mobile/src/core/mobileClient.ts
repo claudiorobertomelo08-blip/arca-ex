@@ -227,6 +227,7 @@ export class ArkaMobileClient {
       method: init.method ?? 'GET',
       headers,
       body: bodyText,
+      credentials: 'omit',
     });
     const res = await this.fetchImpl(req);
     const parsed = (await res.json().catch(() => null)) as
@@ -608,6 +609,7 @@ export class ArkaMobileClient {
       method: 'POST',
       headers,
       body: JSON.stringify({ joinPath, format: 'svg' }),
+      credentials: 'omit',
     });
     const res = await this.fetchImpl(req);
     const contentType = res.headers.get('content-type') ?? '';

@@ -24,6 +24,7 @@ import { getStage2RuntimeConfig, type Stage2RuntimeConfig } from './crypto.ts';
 import type { Stage2Db } from './db.ts';
 import { generateTotpSecret, generateTotpUri, verifyTotpCode } from './totp.ts';
 import { handleChurchManagementSubPath } from '../shared/churchManagementHandlers.ts';
+import { enforceCookieCsrfProtection } from '../shared/requestSecurity.ts';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -60,6 +61,8 @@ export interface Stage2RouterContext {
   config?: Stage2RuntimeConfig;
   nowMs?: number;
   inviteSecretsOverride?: Partial<InviteServerSecrets>;
+  trustProxy?: boolean;
+  trustedHosts?: string[];
 }
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -210,23 +213,13 @@ export async function handleStage2AdminRequest(
   const config = ctx.config ?? getStage2RuntimeConfig();
   const nowMs = ctx.nowMs ?? Date.now();
 
-  // CSRF / Origin check for cookie-carrying or mutating cross-origin requests
-  const origin = req.headers.get('origin');
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host');
-  if (
-    origin &&
-    host &&
-    ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) &&
-    req.headers.get('cookie')
-  ) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host) {
-        return jsonResponse({ error: 'FORBIDDEN_ORIGIN_MISMATCH' }, 403);
-      }
-    } catch {
-      return jsonResponse({ error: 'FORBIDDEN_INVALID_ORIGIN' }, 403);
-    }
+  // CSRF / Origin check for cookie-carrying mutating requests (fail closed when Origin is absent)
+  const csrf = enforceCookieCsrfProtection(req, url, {
+    trustProxy: ctx.trustProxy,
+    trustedHosts: ctx.trustedHosts,
+  });
+  if (!csrf.allowed) {
+    return jsonResponse({ error: csrf.error }, csrf.status);
   }
 
   // 1. Negative Scope Boundary (zero Stage 3/4/B/C/E endpoints)

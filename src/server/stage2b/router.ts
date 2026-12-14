@@ -45,6 +45,10 @@ import {
   handleSharedChurchManagementRequest,
   jsonNoStoreResponse,
 } from '../shared/churchManagementHandlers.ts';
+import {
+  enforceCookieCsrfProtection,
+  isTrustedHttpsRequest,
+} from '../shared/requestSecurity.ts';
 import { handleConsumerHubRequest } from './consumerHubHandlers.ts';
 
 export const ARK_INVITE_COOKIE_NAME = 'ark_invite_ctx';
@@ -82,6 +86,8 @@ export interface Stage2bRouterContext {
   consumerAuthMode?: 'isolated_pglite' | 'supabase_gotrue';
   nodeEnvOverride?: string;
   goTrueOptions?: SupabaseGoTrueAdapterOptions;
+  trustProxy?: boolean;
+  trustedHosts?: string[];
 }
 
 function getClientKey(req: Request, fallbackSub?: string): string {
@@ -104,9 +110,8 @@ function isBlockedStage2bNegativeScope(pathname: string): boolean {
   );
 }
 
-function isHttpsRequest(req: Request, url: URL): boolean {
-  const fwdProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-  return url.protocol === 'https:' || fwdProto === 'https' || process.env.NODE_ENV === 'production';
+function isHttpsRequest(req: Request, url: URL, trustProxy?: boolean): boolean {
+  return isTrustedHttpsRequest(req, url, { trustProxy });
 }
 
 function buildInviteCookieHeader(
@@ -279,23 +284,13 @@ export async function handleStage2bRequest(
   const nowMs = ctx.nowMs ?? Date.now();
   const nonceStore = ctx.nonceStore ?? defaultNonceStore;
 
-  // 1. CSRF / Origin check for cookie-carrying mutating requests
-  const origin = req.headers.get('origin');
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || url.host;
-  if (
-    origin &&
-    host &&
-    ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) &&
-    req.headers.get('cookie')
-  ) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host) {
-        return jsonNoStoreResponse({ error: 'FORBIDDEN_ORIGIN_MISMATCH' }, 403, {}, true);
-      }
-    } catch {
-      return jsonNoStoreResponse({ error: 'FORBIDDEN_INVALID_ORIGIN' }, 403, {}, true);
-    }
+  // 1. Fail-closed CSRF / Origin & proxy authority check for cookie-carrying mutating requests
+  const csrf = enforceCookieCsrfProtection(req, url, {
+    trustProxy: ctx.trustProxy,
+    trustedHosts: ctx.trustedHosts,
+  });
+  if (!csrf.allowed) {
+    return jsonNoStoreResponse({ error: csrf.error }, csrf.status, {}, true);
   }
 
   // 2. Negative scope boundary (Stage 3/4/B/C/E modules remain blocked 404)

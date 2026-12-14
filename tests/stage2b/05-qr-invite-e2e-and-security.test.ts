@@ -437,6 +437,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         {
           method: 'POST',
           headers: {
+            Origin: 'https://arkaex.com.br',
             Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${pastorConsumerToken}`,
             'Content-Type': 'application/json',
           },
@@ -469,6 +470,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
           {
             method: 'POST',
             headers: {
+              Origin: 'https://arkaex.com.br',
               Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${pastorConsumerToken}`,
               'Content-Type': 'application/json',
               ...extraHeaders,
@@ -494,6 +496,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         {
           method: 'POST',
           headers: {
+            Origin: 'https://arkaex.com.br',
             Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${pastorConsumerToken}`,
             'Content-Type': 'application/json',
           },
@@ -764,6 +767,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Origin: 'http://localhost:3000',
           Cookie: inviteCookie!,
           'x-forwarded-for': '10.5.1.2',
         },
@@ -841,6 +845,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
       new Request('http://localhost:3000/api/invites/accept', {
         method: 'POST',
         headers: {
+          Origin: 'http://localhost:3000',
           Cookie: `${visitorSessionCookie}; ${inviteCookie}`,
           'Content-Type': 'application/json',
           'x-forwarded-for': '10.5.1.3',
@@ -913,6 +918,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         method: 'POST',
         headers: {
           Authorization: `Bearer ${pastorToken}`,
+          Origin: 'http://localhost:3000',
           Cookie: pastorInviteCookie,
           'Content-Type': 'application/json',
           'x-forwarded-for': '10.5.1.6',
@@ -951,6 +957,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         method: 'POST',
         headers: {
           Authorization: `Bearer ${pastorToken}`,
+          Origin: 'http://localhost:3000',
           Cookie: cookieB,
           'Content-Type': 'application/json',
           'x-forwarded-for': '10.5.1.8',
@@ -993,6 +1000,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         method: 'POST',
         headers: {
           Authorization: `Bearer ${mobileToken}`,
+          Origin: 'http://localhost:3000',
           Cookie: mobileCookie,
           'Content-Type': 'application/json',
           'x-forwarded-for': '10.5.1.10',
@@ -1050,6 +1058,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
+            Origin: 'http://localhost:3000',
             Cookie: cookie,
             'Content-Type': 'application/json',
             'x-forwarded-for': ip,
@@ -1104,6 +1113,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         {
           method: 'POST',
           headers: {
+            Origin: 'http://localhost:3000',
             Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${manualToken}`,
             'Content-Type': 'application/json',
             'x-forwarded-for': '10.5.2.6',
@@ -1125,6 +1135,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         {
           method: 'POST',
           headers: {
+            Origin: 'http://localhost:3000',
             Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${manualToken}`,
             'x-forwarded-for': '10.5.2.6',
           },
@@ -1156,6 +1167,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         method: 'POST',
         headers: {
           Authorization: `Bearer ${manualToken}`,
+          Origin: 'http://localhost:3000',
           Cookie: fakeCookie,
           'Content-Type': 'application/json',
           'x-forwarded-for': '10.5.2.7',
@@ -1348,6 +1360,7 @@ describe('Etapa 2B — Bloco B5: Experiência QR Code, Gerador SVG/PNG 1024px, C
         method: 'POST',
         headers: {
           Authorization: `Bearer ${freshToken}`,
+          Origin: 'http://localhost:3000',
           Cookie: cookieNew,
           'Content-Type': 'application/json',
           'x-forwarded-for': '10.5.3.4',

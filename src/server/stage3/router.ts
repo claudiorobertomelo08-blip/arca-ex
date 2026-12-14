@@ -8,6 +8,7 @@
 
 import { getStage2RuntimeConfig } from '../stage2/crypto.ts';
 import { jsonNoStoreResponse } from '../shared/churchManagementHandlers.ts';
+import { enforceCookieCsrfProtection } from '../shared/requestSecurity.ts';
 import {
   ARK_CONSUMER_SESSION_COOKIE_NAME,
   handleStage2bRequest,
@@ -40,25 +41,13 @@ export async function handleStage3MobileRequest(
 ): Promise<Response> {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
-  const method = req.method.toUpperCase();
-
-  // CSRF / Origin check for cookie-carrying mutating requests before Stage 3 dispatch
-  const origin = req.headers.get('origin');
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || url.host;
-  if (
-    origin &&
-    host &&
-    ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) &&
-    req.headers.get('cookie')
-  ) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host) {
-        return jsonNoStoreResponse({ error: 'FORBIDDEN_ORIGIN_MISMATCH' }, 403, {}, true);
-      }
-    } catch {
-      return jsonNoStoreResponse({ error: 'FORBIDDEN_INVALID_ORIGIN' }, 403, {}, true);
-    }
+  // Fail-closed CSRF / Origin & proxy authority check for cookie-carrying mutating requests
+  const csrf = enforceCookieCsrfProtection(req, url, {
+    trustProxy: ctx.trustProxy,
+    trustedHosts: ctx.trustedHosts,
+  });
+  if (!csrf.allowed) {
+    return jsonNoStoreResponse({ error: csrf.error }, csrf.status, {}, true);
   }
 
   if (isBlockedStage3NegativeScope(pathname)) {

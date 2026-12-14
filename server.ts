@@ -17,14 +17,37 @@ import { getSharedStage2Db } from './src/server/stage2/db.ts';
 import { handleStage2AdminRequest } from './src/server/stage2/router.ts';
 import { resolveConsumerAuthRuntime } from './src/server/stage2b/authConsumerAdapter.ts';
 import { handleStage3MobileRequest } from './src/server/stage3/router.ts';
+import {
+  isTrustedProxyEnabled,
+  resolveRequestAuthorityFromRaw,
+  type RequestSecurityOptions,
+} from './src/server/shared/requestSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-async function toWebRequest(req: express.Request): Promise<Request> {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const url = `${Array.isArray(proto) ? proto[0] : proto}://${Array.isArray(host) ? host[0] : host}${req.originalUrl}`;
+export interface Stage2ExpressAppOptions extends RequestSecurityOptions {}
+
+async function toWebRequest(
+  req: express.Request,
+  securityOpts: RequestSecurityOptions = {},
+): Promise<
+  | { ok: true; request: Request }
+  | { ok: false; status: 400 | 403; error: string }
+> {
+  const authority = resolveRequestAuthorityFromRaw(
+    req.headers as Record<string, string | string[] | undefined>,
+    {
+      host: 'localhost:3000',
+      protocol: req.protocol === 'https' ? 'https' : 'http',
+    },
+    securityOpts,
+  );
+  if (!authority.ok) {
+    return authority;
+  }
+
+  const url = `${authority.protocol}://${authority.host}${req.originalUrl}`;
 
   const headers = new Headers();
   for (const [key, value] of Object.entries(req.headers)) {
@@ -45,11 +68,14 @@ async function toWebRequest(req: express.Request): Promise<Request> {
     }
   }
 
-  return new Request(url, {
-    method,
-    headers,
-    body,
-  });
+  return {
+    ok: true,
+    request: new Request(url, {
+      method,
+      headers,
+      body,
+    }),
+  };
 }
 
 async function sendWebResponse(webRes: Response, res: express.Response): Promise<void> {
@@ -76,14 +102,22 @@ async function sendWebResponse(webRes: Response, res: express.Response): Promise
   res.send(Buffer.from(arrayBuf));
 }
 
-export async function createStage2App(): Promise<express.Express> {
+export async function createStage2App(
+  options: Stage2ExpressAppOptions = {},
+): Promise<express.Express> {
   const app = express();
   const db = await getSharedStage2Db();
   const rateLimiter = new SlidingWindowRateLimiter();
   const nonceStore = new InviteStateNonceStore();
+  const trustProxy = isTrustedProxyEnabled(options.trustProxy);
+  const securityOpts: RequestSecurityOptions = {
+    trustProxy,
+    trustedHosts: options.trustedHosts,
+  };
 
-  // Security headers baseline
+  // Security headers & fail-closed proxy baseline (never trust arbitrary multi-hop proxies)
   app.disable('x-powered-by');
+  app.set('trust proxy', trustProxy ? 1 : false);
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -116,7 +150,12 @@ export async function createStage2App(): Promise<express.Express> {
 
   app.use('/api', async (req, res) => {
     try {
-      const webReq = await toWebRequest(req);
+      const converted = await toWebRequest(req, securityOpts);
+      if (!converted.ok) {
+        res.status(converted.status).json({ error: converted.error });
+        return;
+      }
+      const webReq = converted.request;
       const reqPathname = new URL(webReq.url).pathname;
       const isConsumerOrMobilePath =
         reqPathname === '/api/invites' ||
@@ -142,9 +181,16 @@ export async function createStage2App(): Promise<express.Express> {
           nonceStore,
           consumerAuthMode: consumerRuntime.mode,
           preferRemoteGoTrue: consumerRuntime.mode === 'supabase_gotrue',
+          trustProxy,
+          trustedHosts: securityOpts.trustedHosts,
         });
       } else {
-        webRes = await handleStage2AdminRequest(webReq, { db, rateLimiter });
+        webRes = await handleStage2AdminRequest(webReq, {
+          db,
+          rateLimiter,
+          trustProxy,
+          trustedHosts: securityOpts.trustedHosts,
+        });
       }
       await sendWebResponse(webRes, res);
     } catch (err) {

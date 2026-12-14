@@ -23,10 +23,12 @@ export interface ExpoAppConfigBlueprint {
   ios: {
     supportsTablet: boolean;
     bundleIdentifier: string;
+    buildNumber: string;
     associatedDomains: readonly string[];
   };
   android: {
     package: string;
+    versionCode: number;
     permissions: readonly string[];
     intentFilters: ReadonlyArray<{
       action: 'VIEW';
@@ -73,10 +75,12 @@ export const expoAppConfig: ExpoAppConfigBlueprint = {
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'br.com.arkaex.app',
+    buildNumber: '1',
     associatedDomains: [`applinks:${EXPO_CANONICAL_PUBLIC_HOST}`],
   },
   android: {
     package: 'br.com.arkaex.app',
+    versionCode: 1,
     permissions: ['CAMERA', 'POST_NOTIFICATIONS'],
     intentFilters: [
       {

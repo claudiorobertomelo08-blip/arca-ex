@@ -405,6 +405,7 @@ describe('Etapa 2B — Bloco B4: Auth Consumidor, Convergência 1:1, OBS-38, Ori
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Origin: 'http://localhost:3000',
           Cookie: invitePair!,
           'x-forwarded-for': '10.0.3.2',
         },

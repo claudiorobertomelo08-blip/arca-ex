@@ -307,6 +307,7 @@ describe('Etapa 2B — Bloco B6: PWA Zero-Leakage, Minha Conta, Contexto ADR-002
       new Request('http://localhost:3000/api/consumer/follows', {
         method: 'POST',
         headers: {
+          Origin: 'http://localhost:3000',
           Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${followerToken}`,
           'Content-Type': 'application/json',
         },
@@ -390,6 +391,7 @@ describe('Etapa 2B — Bloco B6: PWA Zero-Leakage, Minha Conta, Contexto ADR-002
         {
           method: 'POST',
           headers: {
+            Origin: 'http://localhost:3000',
             Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${multiToken}`,
             'x-church-context': STAGE2_SEED_IDS.churchEsperancaId,
             'Content-Type': 'application/json',
@@ -482,6 +484,7 @@ describe('Etapa 2B — Bloco B6: PWA Zero-Leakage, Minha Conta, Contexto ADR-002
       new Request(`http://localhost:3000/api/churches/${churchBId}/profile`, {
         method: 'PATCH',
         headers: {
+          Origin: 'http://localhost:3000',
           Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${bManagerConsumerCookie}`,
           'x-church-context': churchBId,
           'Content-Type': 'application/json',
@@ -593,7 +596,10 @@ describe('Etapa 2B — Bloco B6: PWA Zero-Leakage, Minha Conta, Contexto ADR-002
     const logoutRes = await handleStage2bRequest(
       new Request('https://arkaex.com.br/api/auth/consumer/logout', {
         method: 'POST',
-        headers: { Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${bManagerConsumerCookie}` },
+        headers: {
+          Origin: 'https://arkaex.com.br',
+          Cookie: `${ARK_CONSUMER_SESSION_COOKIE_NAME}=${bManagerConsumerCookie}`,
+        },
       }),
       { db, rateLimiter, nonceStore, config },
     );

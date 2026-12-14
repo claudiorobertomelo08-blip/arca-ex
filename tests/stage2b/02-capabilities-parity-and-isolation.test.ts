@@ -713,6 +713,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
         method: 'POST',
         headers: {
           Authorization: `Bearer ${freshWebToken}`,
+          Origin: 'https://arkaex.example.test',
           Cookie: cookie1Pair,
           'Content-Type': 'application/json',
         },
@@ -726,6 +727,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie1Pair,
         'Content-Type': 'application/json',
       },
@@ -757,6 +759,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${webAdminToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie1Pair,
         'Content-Type': 'application/json',
       },
@@ -773,6 +776,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: tamperedCookie,
         'Content-Type': 'application/json',
       },
@@ -788,6 +792,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie1Pair,
         'Content-Type': 'application/json',
       },
@@ -818,6 +823,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
         method: 'POST',
         headers: {
           Authorization: `Bearer ${freshWebToken}`,
+          Origin: 'https://arkaex.example.test',
           Cookie: expiringCookie,
           'Content-Type': 'application/json',
         },
@@ -848,6 +854,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: boundCookie,
         'Content-Type': 'application/json',
       },
@@ -875,6 +882,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie1FreshPair,
         'Content-Type': 'application/json',
       },
@@ -897,6 +905,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie1FreshPair,
         'Content-Type': 'application/json',
       },
@@ -958,6 +967,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${unverifiedWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie1Pair,
         'Content-Type': 'application/json',
       },
@@ -969,6 +979,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${blockedWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: await resolveFreshCookie(blockedWebToken),
         'Content-Type': 'application/json',
       },
@@ -981,6 +992,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${removedWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: await resolveFreshCookie(removedWebToken),
         'Content-Type': 'application/json',
       },
@@ -993,6 +1005,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${rejectedWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: await resolveFreshCookie(rejectedWebToken),
         'Content-Type': 'application/json',
       },
@@ -1005,6 +1018,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${pendingWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: await resolveFreshCookie(pendingWebToken),
         'Content-Type': 'application/json',
       },
@@ -1017,6 +1031,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${endedWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: await resolveFreshCookie(endedWebToken),
         'Content-Type': 'application/json',
       },
@@ -1048,6 +1063,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: prePauseCookie,
         'Content-Type': 'application/json',
       },
@@ -1086,6 +1102,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: preRotateCookie,
         'Content-Type': 'application/json',
       },
@@ -1118,6 +1135,7 @@ describe('Etapa 2B — Bloco B2: Capabilities (web_consumer/mobile parity), Isol
       method: 'POST',
       headers: {
         Authorization: `Bearer ${freshWebToken}`,
+        Origin: 'https://arkaex.example.test',
         Cookie: cookie2Pair,
         'Content-Type': 'application/json',
       },
